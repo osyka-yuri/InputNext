@@ -1,5 +1,6 @@
 add_executable(inputnext_gameinput_runtime_tests
     runtime_tests.cpp
+    runtime_metadata_tests.cpp
     runtime_output_tests.cpp
     runtime_raw_output_tests.cpp
     runtime_history_tests.cpp
