@@ -35,7 +35,12 @@ runs:
     - name: Install pinned Rust
       shell: bash
       working-directory: ${{ inputs.source }}
-      run: rustup toolchain install 1.100.0 --profile minimal --component clippy --component rustfmt
+      run: |
+        set -euo pipefail
+        rustup toolchain install 1.100.0 --profile minimal --component clippy --component rustfmt
+        if [[ "$RUNNER_OS" == 'Windows' ]]; then
+          rustup target add --toolchain 1.100.0 i686-pc-windows-msvc
+        fi
     - name: Build the host CLI from locked source
       id: build
       shell: bash

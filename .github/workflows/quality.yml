@@ -31,6 +31,13 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --locked --workspace
+      - name: Check the Windows x86 keyboard companion
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo clippy --locked -p inputnext-keyboard --all-targets --target i686-pc-windows-msvc -- -D warnings
+          cargo test --locked -p inputnext-keyboard --all-targets --target i686-pc-windows-msvc
       - name: Check workflow syntax and release wiring
         shell: bash
         env:

@@ -27,3 +27,10 @@ The archive URL and SHA-256 are pinned in `cmake/Toml.cmake`.
 
 The headers use the [MIT License](licenses/third-party/MIT-GameInput.txt). The runtime binaries retain the [Microsoft license terms](licenses/third-party/Microsoft-GameInput.txt) and [third-party notices](licenses/third-party/NOTICE-GameInput.txt) supplied with the package. The package URL and SHA-256 are pinned in `cmake/GameInput.cmake`.
 
+## Rust for Windows
+
+- Packages: `windows-sys` 0.61.2 and `windows-link` 0.2.1
+- Source: https://github.com/microsoft/windows-rs
+- License: [MIT License](licenses/third-party/MIT-windows-rs.txt)
+- Use: Windows API bindings and imports in the keyboard companion.
+
