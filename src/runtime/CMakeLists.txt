@@ -1,4 +1,9 @@
 add_library(inputnext_runtime_session STATIC
+    keyboard/bootstrap.cpp
+    keyboard/frame_queue.cpp
+    keyboard/pipe_io.cpp
+    keyboard/transport.cpp
+    keyboard/wire.cpp
     session/native_session.cpp
     session/native_session_prepare.cpp
     session/native_session_maintenance.cpp
@@ -21,6 +26,8 @@ target_link_libraries(inputnext_runtime_session PRIVATE
     inputnext_dinput
     inputnext_effects
     inputnext_audio
+    advapi32
+    bcrypt
     ole32
 )
 
@@ -80,3 +87,36 @@ set_target_properties(inputnext_runtime PROPERTIES
 )
 inputnext_configure_target(inputnext_runtime)
 inputnext_deploy_gameinput(inputnext_runtime)
+
+find_program(INPUTNEXT_CARGO_EXECUTABLE NAMES cargo REQUIRED)
+if(inputnext_compiler_architecture STREQUAL "x86")
+    set(keyboard_rust_target i686-pc-windows-msvc)
+else()
+    set(keyboard_rust_target x86_64-pc-windows-msvc)
+endif()
+set(keyboard_cargo_dir "${PROJECT_BINARY_DIR}/keyboard-cargo")
+set(keyboard_executable "${PROJECT_BINARY_DIR}/xinput/inputnext-keyboard.exe")
+file(GLOB_RECURSE keyboard_rust_sources CONFIGURE_DEPENDS
+    "${PROJECT_SOURCE_DIR}/crates/inputnext-keyboard/src/*.rs")
+string(TOUPPER "${keyboard_rust_target}" keyboard_linker_environment)
+string(REPLACE "-" "_" keyboard_linker_environment "${keyboard_linker_environment}")
+add_custom_command(OUTPUT "${keyboard_executable}"
+    COMMAND "${CMAKE_COMMAND}" -E env
+        "CARGO_TARGET_${keyboard_linker_environment}_LINKER=${CMAKE_LINKER}"
+        "RUSTFLAGS=-Ctarget-feature=+crt-static"
+        "${INPUTNEXT_CARGO_EXECUTABLE}" build --locked --release --package inputnext-keyboard
+        --target "${keyboard_rust_target}" --target-dir "${keyboard_cargo_dir}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${PROJECT_BINARY_DIR}/xinput"
+    COMMAND "${CMAKE_COMMAND}" -E copy
+        "${keyboard_cargo_dir}/${keyboard_rust_target}/release/inputnext-keyboard.exe"
+        "${keyboard_executable}"
+    DEPENDS ${keyboard_rust_sources}
+        "${PROJECT_SOURCE_DIR}/crates/inputnext-keyboard/Cargo.toml"
+        "${PROJECT_SOURCE_DIR}/Cargo.toml" "${PROJECT_SOURCE_DIR}/Cargo.lock"
+        "${PROJECT_SOURCE_DIR}/rust-toolchain.toml" "${PROJECT_SOURCE_DIR}/.cargo/config.toml"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    VERBATIM
+)
+add_custom_target(inputnext_keyboard_companion DEPENDS "${keyboard_executable}")
+add_dependencies(inputnext_runtime inputnext_keyboard_companion)
+set(INPUTNEXT_KEYBOARD_EXECUTABLE "${keyboard_executable}" PARENT_SCOPE)

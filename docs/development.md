@@ -9,7 +9,7 @@
 - clang-cl 23.1.6 on `PATH` for the Undefined native profile.
 - PSScriptAnalyzer 1.25.0 or newer for PowerShell analysis and formatting.
 
-CI and release tooling additionally use the Rust version pinned in `rust-toolchain.toml`. Rust is not required to build the native runtime directly. See [continuous integration](ci.md) for automated checks and the release process.
+Runtime builds use the Rust toolchain pinned in `rust-toolchain.toml` to build `inputnext-keyboard.exe`. For x86 builds, run `rustup target add i686-pc-windows-msvc` from the repository root. [CI and release tooling](ci.md)
 
 Use a Visual Studio Developer PowerShell configured for x64 or x86. CMake defaults to `cl` when no compiler is supplied, using the compiler and SDK from that environment. It preserves the resolved compiler on subsequent configurations and rejects a target that does not match the preset. Project targets use C++23, standard C++ exception handling (`/EHsc`), the static MSVC runtime, strict conformance and warnings as errors. Dependency sources do not inherit project warning options.
 
@@ -204,3 +204,28 @@ The native callback-drain case under `tests/cpp/integration/gameinput/native` re
 Group cases by behavioral contract and share focused fixtures and synchronization helpers. Concurrency is a test property, not a separate integration level. Workers collect outcomes; assertions run after cleanup and join. Tests use explicit synchronization to reach the required interleaving, with bounded timeouts for failure isolation.
 
 Only executor component tests link the instrumented executor. Both variants share the production engine; production libraries and integration tests contain no startup fault controls.
+
+### Native keyboard qualification
+
+Use a dedicated interactive Windows VM or an isolated test session. Run the build from a foreground Developer PowerShell at the repository root.
+
+```powershell
+$arch = 'x64' # Use 'x86' in an x86 Developer PowerShell.
+cmake --preset "windows-$arch"
+cmake --build --preset "windows-$arch" --target inputnext_runtime_session_tests
+```
+
+Keep the test window in focus and leave the keyboard untouched during the run. When changing token checks, run the qualification from both a standard and an elevated PowerShell.
+
+```powershell
+$env:INPUTNEXT_KEYBOARD_QUALIFICATION_ISOLATED = '1'
+try {
+    & "./build/windows-$arch/tests/cpp/integration/runtime/session/inputnext_runtime_session_tests.exe" 'runtime.keyboard.qualification.*'
+} finally {
+    Remove-Item Env:INPUTNEXT_KEYBOARD_QUALIFICATION_ISOLATED
+}
+```
+
+The three cases check Right Arrow down and up using an extended scan code, and release after terminating the game process or its inner Job while the companion survives in the outer Job. Check every outcome. A skipped case remains unqualified, and a run with no executed cases returns `4`.
+
+Ordinary CTest excludes these cases because they send native input.

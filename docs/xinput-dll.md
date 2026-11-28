@@ -15,7 +15,7 @@ cmake --preset windows-x64-release
 cmake --build --preset windows-x64-release --target inputnext_xinput_bundle
 ```
 
-The files are written to `build/windows-x64-release/xinput/`. This directory contains the three XInput DLLs, `inputnext_runtime.dll`, `GameInputRedist.dll` and `GameInputRawInputProxy.exe`. Debug and sanitizer builds use separate directories.
+The files are written to `build/windows-x64-release/xinput/`. This directory contains the three XInput DLLs, `inputnext_runtime.dll`, `GameInputRedist.dll`, `GameInputRawInputProxy.exe` and `inputnext-keyboard.exe`. Debug and sanitizer builds use separate directories.
 
 For a 32-bit game, run the equivalent commands from an x86 Developer PowerShell:
 

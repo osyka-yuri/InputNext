@@ -12,6 +12,8 @@ use super::identity::ReleaseIdentity;
 use super::package::{DependencyPin, SourcePins, ValidatedPackage, hex_encode};
 
 const GAMEINPUT_LICENSE_FILE: &str = "licenses/third-party/Microsoft-GameInput.txt";
+const WINDOWS_SYS_ID: &str = "SPDXRef-Package-windows-sys";
+const WINDOWS_LINK_ID: &str = "SPDXRef-Package-windows-link";
 
 pub(super) fn generate(
     package: &ValidatedPackage,
@@ -139,6 +141,8 @@ fn package_entries(
             "LicenseRef-Microsoft-GameInput",
         ),
         dependency_package(&pins.tomlplusplus, "SPDXRef-Package-tomlplusplus", "MIT"),
+        dependency_package(&pins.windows_sys, WINDOWS_SYS_ID, "MIT"),
+        dependency_package(&pins.windows_link, WINDOWS_LINK_ID, "MIT"),
     ]
 }
 
@@ -165,6 +169,12 @@ fn package_relationships(package: &ValidatedPackage) -> Vec<Value> {
         "DEPENDS_ON",
         "SPDXRef-Package-tomlplusplus",
     ));
+    relationships.push(relationship(
+        "SPDXRef-Package-InputNext",
+        "DEPENDS_ON",
+        WINDOWS_SYS_ID,
+    ));
+    relationships.push(relationship(WINDOWS_SYS_ID, "DEPENDS_ON", WINDOWS_LINK_ID));
     relationships
 }
 
@@ -353,8 +363,8 @@ fn validate_package_inventory(
         .as_array()
         .context("SPDX package inventory is missing")?;
     ensure!(
-        packages.len() == 3,
-        "runtime SPDX must list the product and two pinned dependencies"
+        packages.len() == 5,
+        "runtime SPDX must list the product and four pinned dependencies"
     );
     let root = packages
         .iter()
@@ -400,6 +410,8 @@ fn validate_package_inventory(
         "SPDXRef-Package-tomlplusplus",
         "MIT",
     )?;
+    validate_dependency(packages, &pins.windows_sys, WINDOWS_SYS_ID, "MIT")?;
+    validate_dependency(packages, &pins.windows_link, WINDOWS_LINK_ID, "MIT")?;
     Ok(())
 }
 
@@ -477,7 +489,7 @@ fn validate_dependency(
             && references[0]["referenceCategory"].as_str() == Some("PACKAGE_MANAGER")
             && references[0]["referenceType"].as_str() == Some("purl")
             && references[0]["referenceLocator"].as_str() == Some(pin.purl.as_str()),
-        "SPDX dependency purl differs from the current CMake pin for {}",
+        "SPDX dependency purl differs from the current source pin for {}",
         pin.name
     );
     Ok(())
@@ -488,7 +500,7 @@ fn validate_relationships(document: &Value, package: &ValidatedPackage) -> Resul
         .as_array()
         .context("SPDX relationships are missing")?;
     ensure!(
-        relationships.len() == package.files.len() + 3,
+        relationships.len() == package.files.len() + 5,
         "SPDX relationship inventory is incomplete"
     );
     let actual = relationships
@@ -532,6 +544,16 @@ fn validate_relationships(document: &Value, package: &ValidatedPackage) -> Resul
         "SPDXRef-Package-InputNext".to_owned(),
         "DEPENDS_ON".to_owned(),
         "SPDXRef-Package-tomlplusplus".to_owned(),
+    ));
+    expected.insert((
+        "SPDXRef-Package-InputNext".to_owned(),
+        "DEPENDS_ON".to_owned(),
+        WINDOWS_SYS_ID.to_owned(),
+    ));
+    expected.insert((
+        WINDOWS_SYS_ID.to_owned(),
+        "DEPENDS_ON".to_owned(),
+        WINDOWS_LINK_ID.to_owned(),
     ));
     ensure!(
         actual == expected,

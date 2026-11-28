@@ -58,12 +58,13 @@ if(PACKAGE_SYMBOLS)
 else()
     set(required
         bin/inputnext_runtime.dll bin/xinput1_3.dll bin/xinput1_4.dll bin/xinput9_1_0.dll
-        bin/dinput8.dll
+        bin/dinput8.dll bin/inputnext-keyboard.exe
         bin/GameInputRedist.dll bin/GameInputRawInputProxy.exe
         LICENSE README.md THIRD_PARTY_NOTICES.md build-info.json manifest.json
         sdk/input_next_core.h sdk/input_next_effects.h examples/inputnext.toml examples/CMakeLists.txt
         licenses/third-party/Microsoft-GameInput.txt licenses/third-party/MIT-GameInput.txt
         licenses/third-party/NOTICE-GameInput.txt licenses/third-party/MIT-tomlplusplus.txt
+        licenses/third-party/MIT-windows-rs.txt
         examples/core/core_example.cpp examples/core/core_reader.c examples/core/core_reader.h
         examples/effects/effects_example.cpp examples/effects/effects_demo.c examples/effects/effects_demo.h)
     foreach(path IN LISTS required)

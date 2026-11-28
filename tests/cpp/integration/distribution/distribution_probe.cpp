@@ -6,6 +6,7 @@
 #include <dinput.h>
 #include <exception>
 
+#include <array>
 #include <filesystem>
 #include <iostream>
 #include <span>
@@ -56,6 +57,53 @@ BOOL CALLBACK stop_after_device([[maybe_unused]] const LPCDIDEVICEINSTANCEA inst
         return false;
     }
     return true;
+}
+
+[[nodiscard]] bool check_keyboard_companion(const std::filesystem::path& directory) {
+    const auto executable = directory / L"inputnext-keyboard.exe";
+#ifdef _WIN64
+    constexpr DWORD expected_type = SCS_64BIT_BINARY;
+#else
+    constexpr DWORD expected_type = SCS_32BIT_BINARY;
+#endif
+    DWORD binary_type{};
+    if (GetBinaryTypeW(executable.c_str(), &binary_type) == FALSE || binary_type != expected_type) {
+        std::cerr << "Keyboard companion architecture does not match the package\n";
+        return false;
+    }
+
+    auto arguments = std::to_array(L"inputnext-keyboard.exe --help");
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION child{};
+    if (CreateProcessW(executable.c_str(),
+            arguments.data(),
+            nullptr,
+            nullptr,
+            FALSE,
+            CREATE_NO_WINDOW,
+            nullptr,
+            nullptr,
+            &startup,
+            &child) == FALSE) {
+        std::cerr << "Keyboard companion launch failed: " << GetLastError() << '\n';
+        return false;
+    }
+    static_cast<void>(CloseHandle(child.hThread));
+    const auto wait = WaitForSingleObject(child.hProcess, 2'000U);
+    DWORD exit_code{};
+    const bool completed = wait == WAIT_OBJECT_0 &&
+                           GetExitCodeProcess(child.hProcess, &exit_code) != FALSE &&
+                           exit_code == 0U;
+    if (wait != WAIT_OBJECT_0) {
+        static_cast<void>(TerminateProcess(child.hProcess, 1U));
+        static_cast<void>(WaitForSingleObject(child.hProcess, 2'000U));
+    }
+    static_cast<void>(CloseHandle(child.hProcess));
+    if (!completed) {
+        std::cerr << "Keyboard companion help command did not exit successfully\n";
+    }
+    return completed;
 }
 
 [[nodiscard]] bool check_directinput(const std::filesystem::path& directory) {
@@ -135,7 +183,8 @@ int wmain(const int argc, wchar_t** argv) try {
         !check_exports(directory / L"xinput1_4.dll", xinput14_exports) ||
         !check_exports(directory / L"xinput9_1_0.dll", xinput910_exports) ||
         !check_exports(directory / L"dinput8.dll", dinput8_exports) ||
-        !check_directinput(directory) || !check_gameinput(directory)) {
+        !check_directinput(directory) || !check_gameinput(directory) ||
+        !check_keyboard_companion(directory)) {
         return 1;
     }
     std::cout << "Package exports, DirectInput loading, and architecture verified\n";

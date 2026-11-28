@@ -78,6 +78,10 @@ impl Fixture {
             source_root.join("cmake/Toml.cmake"),
             include_str!("../../../../cmake/Toml.cmake"),
         )?;
+        fs::write(
+            source_root.join("Cargo.lock"),
+            include_str!("../../../../Cargo.lock"),
+        )?;
         fs::write(source_root.join("CHANGELOG.md"), format!("{NOTES}\n"))?;
         let identity_path = temporary.path().join("trusted-identity.json");
         write_identity(
@@ -375,6 +379,7 @@ pub(super) fn runtime_required_files() -> &'static [&'static str] {
         "bin/xinput1_4.dll",
         "bin/xinput9_1_0.dll",
         "bin/dinput8.dll",
+        "bin/inputnext-keyboard.exe",
         "bin/GameInputRedist.dll",
         "bin/GameInputRawInputProxy.exe",
         "LICENSE",
@@ -388,6 +393,7 @@ pub(super) fn runtime_required_files() -> &'static [&'static str] {
         "licenses/third-party/MIT-GameInput.txt",
         "licenses/third-party/NOTICE-GameInput.txt",
         "licenses/third-party/MIT-tomlplusplus.txt",
+        "licenses/third-party/MIT-windows-rs.txt",
         "examples/core/core_example.cpp",
         "examples/core/core_reader.c",
         "examples/core/core_reader.h",

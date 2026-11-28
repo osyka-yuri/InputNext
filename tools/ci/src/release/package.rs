@@ -26,6 +26,7 @@ const RUNTIME_REQUIRED_FILES: &[&str] = &[
     "bin/xinput1_4.dll",
     "bin/xinput9_1_0.dll",
     "bin/dinput8.dll",
+    "bin/inputnext-keyboard.exe",
     "bin/GameInputRedist.dll",
     "bin/GameInputRawInputProxy.exe",
     "LICENSE",
@@ -41,6 +42,7 @@ const RUNTIME_REQUIRED_FILES: &[&str] = &[
     "licenses/third-party/MIT-GameInput.txt",
     "licenses/third-party/NOTICE-GameInput.txt",
     "licenses/third-party/MIT-tomlplusplus.txt",
+    "licenses/third-party/MIT-windows-rs.txt",
     "examples/core/core_example.cpp",
     "examples/core/core_reader.c",
     "examples/core/core_reader.h",
@@ -78,6 +80,8 @@ pub(super) struct DependencyPin {
 pub(super) struct SourcePins {
     pub game_input: DependencyPin,
     pub tomlplusplus: DependencyPin,
+    pub windows_sys: DependencyPin,
+    pub windows_link: DependencyPin,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -91,6 +95,7 @@ pub(super) fn source_pins(root: &Path) -> Result<SourcePins> {
     let gameinput_cmake =
         read_source_text(&root.join("cmake/GameInput.cmake"), "GameInput CMake pin")?;
     let toml_cmake = read_source_text(&root.join("cmake/Toml.cmake"), "toml++ CMake pin")?;
+    let cargo_lock = read_source_text(&root.join("Cargo.lock"), "Cargo dependency lock")?;
 
     let gameinput_version = match_one(
         r#"(?m)^[ \t]*set\([ \t]*INPUTNEXT_GAMEINPUT_VERSION[ \t]+"([0-9]+\.[0-9]+\.[0-9]+)"[ \t]*\)[ \t]*$"#,
@@ -153,6 +158,38 @@ pub(super) fn source_pins(root: &Path) -> Result<SourcePins> {
             version: toml_version,
             source_sha256: toml_hash,
         },
+        windows_sys: locked_registry_pin(&cargo_lock, "windows-sys")?,
+        windows_link: locked_registry_pin(&cargo_lock, "windows-link")?,
+    })
+}
+
+fn locked_registry_pin(lock: &str, name: &str) -> Result<DependencyPin> {
+    let pattern = format!(
+        concat!(
+            r#"(?m)^\[\[package\]\]\r?\nname = "{}"\r?\n"#,
+            r#"version = "([0-9]+\.[0-9]+\.[0-9]+)"\r?\n"#,
+            r#"source = "registry\+https://github\.com/rust-lang/crates\.io-index"\r?\n"#,
+            r#"checksum = "([0-9a-f]{{64}})"\r?$"#,
+        ),
+        regex::escape(name)
+    );
+    let pattern = Regex::new(&pattern)?;
+    let mut pins = pattern.captures_iter(lock);
+    let pin = pins
+        .next()
+        .with_context(|| format!("Cargo.lock does not pin a crates.io version of {name}"))?;
+    ensure!(
+        pins.next().is_none(),
+        "Cargo.lock contains multiple versions of {name}"
+    );
+    let version = pin[1].to_owned();
+    validate_stable_version(&version, name)?;
+    Ok(DependencyPin {
+        name: name.to_owned(),
+        purl: format!("pkg:cargo/{name}@{version}"),
+        download_location: format!("https://static.crates.io/crates/{name}/{name}-{version}.crate"),
+        source_sha256: pin[2].to_owned(),
+        version,
     })
 }
 

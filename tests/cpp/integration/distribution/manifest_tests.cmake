@@ -62,6 +62,7 @@ set(runtime_files
     bin/xinput1_4.dll
     bin/xinput9_1_0.dll
     bin/dinput8.dll
+    bin/inputnext-keyboard.exe
     bin/GameInputRedist.dll
     bin/GameInputRawInputProxy.exe
     LICENSE
@@ -75,6 +76,7 @@ set(runtime_files
     licenses/third-party/MIT-GameInput.txt
     licenses/third-party/NOTICE-GameInput.txt
     licenses/third-party/MIT-tomlplusplus.txt
+    licenses/third-party/MIT-windows-rs.txt
     examples/core/core_example.cpp
     examples/core/core_reader.c
     examples/core/core_reader.h
