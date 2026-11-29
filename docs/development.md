@@ -228,4 +228,4 @@ try {
 
 The three cases check Right Arrow down and up using an extended scan code, and release after terminating the game process or its inner Job while the companion survives in the outer Job. Check every outcome. A skipped case remains unqualified, and a run with no executed cases returns `4`.
 
-Ordinary CTest excludes these cases because they send native input.
+Ordinary CTest excludes these cases because they send native input. Qualify sleep and resume separately in a normally launched game with a physical controller. Hold a mapped control across sleep and resume. Verify key-up during cleanup, no second key-down while held, and delivery on the next press.

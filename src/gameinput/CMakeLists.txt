@@ -36,12 +36,15 @@ target_link_libraries(inputnext_gameinput_history
 )
 inputnext_configure_target(inputnext_gameinput_history)
 
-add_library(inputnext_gameinput_core STATIC core/publication_source.cpp)
+add_library(inputnext_gameinput_core STATIC
+    core/publication_source.cpp
+    core/keyboard_tracker.cpp
+)
 target_include_directories(inputnext_gameinput_core PRIVATE
     "${PROJECT_SOURCE_DIR}/src"
 )
 target_link_libraries(inputnext_gameinput_core
-    PUBLIC inputnext_devices
+    PUBLIC inputnext_devices inputnext_input
     PRIVATE inputnext_gameinput_capture
 )
 inputnext_configure_target(inputnext_gameinput_core)

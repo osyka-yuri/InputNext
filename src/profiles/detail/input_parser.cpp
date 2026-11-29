@@ -1,5 +1,6 @@
 #include "input_parser.hpp"
 
+#include "input/keyboard_key.hpp"
 #include "input/program.hpp"
 #include "input/remappable_buttons.hpp"
 #include "input_control_names.hpp"
@@ -99,6 +100,28 @@ struct rule_fields final {
 [[nodiscard]] std::optional<route> parse_target_node(const toml::node& node,
     const control_layout& layout,
     std::vector<diagnostic>& diagnostics) {
+    if (const auto* table = node.as_table(); table != nullptr) {
+        if (table->size() != 1U || table->begin()->first.str() != "key") {
+            diagnostics.push_back(located_diagnostic(node,
+                "Keyboard destination must be a table with exactly one 'key' field"));
+            return std::nullopt;
+        }
+        const auto& key_node = table->begin()->second;
+        const auto key_name = key_node.value_exact<std::string>();
+        if (!key_name.has_value()) {
+            diagnostics.push_back(
+                located_diagnostic(key_node, "Keyboard key must be a TOML string"));
+            return std::nullopt;
+        }
+        const auto key = input::parse_keyboard_key(*key_name);
+        if (!key.has_value()) {
+            diagnostics.push_back(located_diagnostic(key_node,
+                "Unknown or unsupported keyboard key: '" + *key_name + "'"));
+            return std::nullopt;
+        }
+        return route{.kind = target_kind::keyboard, .key = *key};
+    }
+
     const auto target_name = node.value_exact<std::string>();
     if (!target_name.has_value()) {
         diagnostics.push_back(
@@ -120,9 +143,10 @@ struct rule_fields final {
     if (threshold_node == nullptr) {
         return true;
     }
-    if (!is_trigger_source(input_source) || target.kind != target_kind::button) {
+    if (!is_trigger_source(input_source) ||
+        (target.kind != target_kind::button && target.kind != target_kind::keyboard)) {
         diagnostics.push_back(located_diagnostic(*threshold_node,
-            "Threshold is allowed only for an analog trigger mapped to a button"));
+            "Threshold is allowed only for an analog trigger mapped to a button or keyboard key"));
         return false;
     }
     const auto threshold = parse_threshold(*threshold_node, diagnostics);

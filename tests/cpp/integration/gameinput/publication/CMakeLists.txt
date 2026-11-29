@@ -1,4 +1,7 @@
-add_executable(inputnext_publication_integration_tests publication_source_tests.cpp)
+add_executable(inputnext_publication_integration_tests
+    publication_source_tests.cpp
+    publication_keyboard_tests.cpp
+)
 target_link_libraries(inputnext_publication_integration_tests PRIVATE inputnext_gameinput_core Catch2::Catch2WithMain)
 target_include_directories(inputnext_publication_integration_tests PRIVATE
     "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/tests"

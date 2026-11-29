@@ -4,6 +4,7 @@
 #include "detail/input_parser.hpp"
 #include "detail/located_diagnostic.hpp"
 #include "detail/trigger_parser.hpp"
+#include "model.hpp"
 #include <inputnext/output.hpp>
 
 #include <toml++/toml.hpp>
@@ -14,6 +15,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace inputnext::profiles {
 namespace {

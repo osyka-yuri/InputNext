@@ -4,7 +4,7 @@ Place `inputnext.toml` beside the game executable to configure remapping, Direct
 trigger buttons or adaptive-trigger effects. InputNext reads it when the session starts.
 Restart the game after editing.
 
-Without a readable file, buttons and triggers keep their usual assignments, supported touchpads use the defaults below, and trigger effects are off. Remapping applies inside the game through InputNext's XInput, DirectInput and Core interfaces.
+Without a readable file, buttons and triggers keep their usual assignments, supported touchpads use the defaults below, and trigger effects are off. Gamepad remapping applies through InputNext's XInput, DirectInput and Core interfaces.
 
 ## Input remapping
 
@@ -36,11 +36,11 @@ remap = [
 | Left and right triggers | `left_trigger`, `right_trigger` | `l2`, `r2` | `lt`, `rt` |
 | Left and right stick clicks | `left_stick_click`, `right_stick_click` | `l3`, `r3` | `ls`, `rs` |
 
-The table lists the available destinations. Stick movement, PS/Guide and Mute are outside the remap controls.
+These controls can also be gamepad destinations. Stick movement, PS/Guide and Mute are outside the remap controls.
 
 ### Trigger thresholds
 
-With `layout = "playstation"`, `{ from = "l2", to = "l1", threshold = 0.7 }` makes L2 send L1 from 70% travel. Only trigger-to-button rules accept a `threshold`. It defaults to `0.5` and must be finite, greater than `0`, and at most `1`.
+With `layout = "playstation"`, `{ from = "l2", to = "l1", threshold = 0.7 }` makes L2 send L1 from 70% travel. Trigger rules that send a button or keyboard key accept a `threshold`. It defaults to `0.5` and must be finite, greater than `0`, and at most `1`.
 
 A button mapped to a trigger sends full travel when pressed. A trigger mapped to another trigger keeps its analog value. If several sources send the same trigger, the highest value wins. A logical button stays pressed while any of its sources is active.
 
@@ -57,6 +57,43 @@ Touchpad names are available in `from` in every layout. These assignments also a
 Touch mappings respond to a mechanical click. The side comes from the finger position at the start of the click and stays fixed until release. The midpoint counts as right. A click already held at connection, or a click without a usable position, uses `touchpad_unknown_side`. Set all three sources to `"disabled"` to turn off touchpad mapping.
 
 InputNext verifies the standard DualSense USB descriptor on each connection with the bundled GameInput `4.1.314.0`. It reads coordinates from the native touch surface. Both verified button layouts use index 13 for the click. The button may carry the GameInput touchpad label or be unlabeled. Other connections use ordinary remapping. If a supported connection loses reliable click data, InputNext releases the touchpad's contribution and waits for a valid physical release before accepting another click. [Qualification details](input-qualification.md#supervised-usb-qualification)
+
+An emulated gamepad can report a touchpad click as an ordinary button without touch data. InputNext applies ordinary button remapping in that case. If Steam Input replaces the physical controller, set the game's Controller override to **Disable Steam Input** and restart the game.
+
+### Keyboard targets
+
+Use `to = { key = "space" }` to map a source to one physical key. This example maps the bottom face button to Space and a left touchpad click to F5.
+
+```toml
+[input]
+remap = [
+    { from = "face_bottom", to = { key = "space" } },
+    { from = "touchpad_left", to = { key = "f5" } },
+]
+```
+
+Letters, digits and punctuation use their physical positions on a US keyboard.
+
+| Keys | Accepted names |
+| --- | --- |
+| Letters, digits and function keys | `a`–`z`, `0`–`9`, `f1`–`f12` |
+| Punctuation | `minus`, `equals`, `left_bracket`, `right_bracket`, `semicolon`, `apostrophe`, `grave`, `backslash`, `comma`, `period`, `slash` |
+| Editing and locks | `escape`, `backspace`, `tab`, `enter`, `space`, `caps_lock`, `num_lock`, `scroll_lock` |
+| Modifiers | `left_ctrl`, `right_ctrl`, `left_shift`, `right_shift`, `left_alt`, `right_alt` |
+| Navigation | `up`, `down`, `left`, `right`, `home`, `end`, `page_up`, `page_down`, `insert`, `delete` |
+| Numeric keypad | `numpad_0`–`numpad_9`, `numpad_decimal`, `numpad_add`, `numpad_subtract`, `numpad_multiply`, `numpad_divide`, `numpad_enter` |
+
+The game must accept injected keyboard input alongside gamepad input. InputNext allows one keyboard delivery session per desktop in a Windows logon session. A keyboard binding consumes its source even when the companion is unavailable. Other gamepad assignments keep working. [Companion setup](installation.md#optional-per-game-profile)
+
+Keyboard delivery supports standard and administrator launches. The game and companion must have the same Windows integrity level, and the companion's token must have UIAccess disabled.
+
+A key stays down until its last mapped source releases or disconnects, or delivery resets. A controller that stops reporting while connected can leave keys down until reset. The companion attempts to release held keys on focus loss or game exit. If the companion is forcibly terminated, held keys can stay down. Pressing and releasing each affected key on the physical keyboard usually clears it.
+
+`SendInput` uses the system input stream. If focus changes between the final check and event insertion, a press can reach the new foreground window. This can include another elevated window when the game runs as administrator. A mapped release can also release the same key held on the physical keyboard. [Windows SendInput](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-sendinput)
+
+Keyboard delivery requires registration for Windows power notifications. On a sleep notification, the companion blocks new presses and starts releasing held keys. On resume, it finishes pending releases, rechecks focus and the game connection, and requires fresh controller input. Release and press held controls again. If Windows reports sleep without resume, delivery stays paused until the game restarts. If Windows omits both notifications, focus and connection checks still apply.
+
+Key events from the same controller frame are sent individually. Modifier order is unspecified.
 
 ## DirectInput configuration
 

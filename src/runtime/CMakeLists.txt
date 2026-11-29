@@ -1,5 +1,6 @@
 add_library(inputnext_runtime_session STATIC
     keyboard/bootstrap.cpp
+    keyboard/bridge.cpp
     keyboard/frame_queue.cpp
     keyboard/pipe_io.cpp
     keyboard/transport.cpp

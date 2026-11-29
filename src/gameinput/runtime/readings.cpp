@@ -1,5 +1,6 @@
 #include "state.hpp"
 
+#include "gameinput/core/keyboard_tracker.hpp"
 #include "gameinput/core/publication_source.hpp"
 #include "gameinput/history/history_capture.hpp"
 #include "gameinput/input_profile.hpp"
@@ -229,6 +230,147 @@ void gameinput_runtime::implementation::service_readings(maintenance_time now) {
     }
 }
 
+void gameinput_runtime::implementation::service_keyboard_sources(maintenance_time now) {
+    if (keyboard_sink == nullptr || !input_program.has_keyboard_routes()) {
+        return;
+    }
+
+    const auto generation = keyboard_sink->grant();
+    if (generation == 0U) {
+        revoke_keyboard_sources();
+        return;
+    }
+
+    if (!begin_keyboard_generation(generation, now)) {
+        return;
+    }
+    service_keyboard_baselines(now);
+}
+
+void gameinput_runtime::implementation::revoke_keyboard_sources() {
+    std::scoped_lock lock{table_gate};
+    for (auto& owner : owners) {
+        if (owner.state == owner_phase::active && owner.source != nullptr &&
+            owner.source->keyboard_generation() != 0U) {
+            owner.source->revoke_keyboard_generation();
+            owner.keyboard_baseline_pending = false;
+            owner.keyboard_baseline_retry_at.reset();
+        }
+    }
+}
+
+bool gameinput_runtime::implementation::begin_keyboard_generation(const std::uint64_t generation,
+    const maintenance_time now) {
+    bool needs_generation{};
+    {
+        std::scoped_lock lock{table_gate};
+        needs_generation = std::ranges::any_of(owners, [generation](const owner_slot& owner) {
+            return owner.state == owner_phase::active && !owner.retire_requested &&
+                   owner.source != nullptr && owner.source->has_keyboard_tracker() &&
+                   owner.source->keyboard_generation() != generation;
+        });
+    }
+
+    if (!needs_generation) {
+        return keyboard_sink->grant() == generation;
+    }
+
+    // Sample the GameInput clock without holding the owner table or source lock. The service
+    // gate keeps the native API resident, and callbacks serialize at table_gate.
+    const auto cut = native->sample_history_clock();
+    if (!cut.has_value() || cut->timestamp_us == 0U || keyboard_sink->grant() != generation) {
+        return false;
+    }
+    std::scoped_lock lock{table_gate};
+    for (auto& owner : owners) {
+        if (owner.state != owner_phase::active || owner.retire_requested ||
+            owner.source == nullptr || !owner.source->has_keyboard_tracker() ||
+            owner.source->keyboard_generation() == generation) {
+            continue;
+        }
+        if (owner.source->begin_keyboard_generation(gameinput_detail::keyboard_generation_seed{
+                .generation = generation,
+                .cut = cut->timestamp_us,
+            })) {
+            owner.keyboard_baseline_pending = true;
+            owner.keyboard_baseline_retry_at = now;
+        }
+    }
+    return true;
+}
+
+void gameinput_runtime::implementation::service_keyboard_baselines(const maintenance_time now) {
+    if (keyboard_sink == nullptr || keyboard_sink->grant() == 0U) {
+        return;
+    }
+
+    for (std::size_t index = 0U; index < owners.size(); ++index) {
+        service_keyboard_baseline(index, now);
+    }
+}
+
+void gameinput_runtime::implementation::service_keyboard_baseline(const std::size_t index,
+    const maintenance_time now) {
+    const auto generation = keyboard_sink == nullptr ? 0U : keyboard_sink->grant();
+    if (generation == 0U) {
+        return;
+    }
+    gameinput_detail::native_device_handle device{};
+    gameinput_detail::publication_source* source{};
+    gameinput_detail::native_input_profile profile{};
+    gameinput_detail::keyboard_seed_ticket keyboard_seed{};
+    std::uint64_t owner_generation{};
+    {
+        std::scoped_lock lock{table_gate};
+        auto& owner = owners[index];
+        if (owner.state != owner_phase::active || owner.retire_requested ||
+            owner.source == nullptr || !owner.source->has_keyboard_tracker() ||
+            !owner.keyboard_baseline_pending ||
+            (owner.keyboard_baseline_retry_at.has_value() &&
+                *owner.keyboard_baseline_retry_at > now)) {
+            return;
+        }
+        source = owner.source;
+        if (source->keyboard_generation() != generation) {
+            owner.keyboard_baseline_pending = false;
+            owner.keyboard_baseline_retry_at.reset();
+            return;
+        }
+        device = owner.device;
+        profile = owner.reading_context.input_profile;
+        keyboard_seed = source->before_keyboard_seed();
+        owner_generation = owner.generation;
+    }
+
+    auto current = native->current(device, gameinput_detail::native_reading_lane::gamepad, profile);
+    bool disconnected{};
+    if (!current.has_value()) {
+        disconnected = runtime_detail::is_device_disconnected(current.error());
+    }
+    const bool grant_current = keyboard_sink->grant() == generation;
+
+    {
+        std::scoped_lock lock{table_gate};
+        auto& owner = owners[index];
+        if (owner.generation != owner_generation || owner.state != owner_phase::active ||
+            owner.retire_requested || owner.source != source) {
+            return;
+        }
+        if (current.has_value() && grant_current) {
+            source->seed_keyboard(keyboard_seed, *current);
+        }
+        if (source->keyboard_baseline_established()) {
+            owner.keyboard_baseline_pending = false;
+            owner.keyboard_baseline_retry_at.reset();
+        } else {
+            owner.keyboard_baseline_retry_at = now + runtime_detail::maintenance_period;
+        }
+    }
+    if (disconnected) {
+        mark_retiring(index, owner_generation);
+    }
+}
+
 void gameinput_runtime::implementation::try_register_readings(std::size_t index,
     std::uint64_t generation,
     maintenance_time now) {
@@ -356,6 +498,7 @@ void gameinput_runtime::implementation::fetch_seed_lane(std::size_t index,
     gameinput_detail::native_reading_lane lane,
     gameinput_detail::seed_ticket seed) {
     gameinput_detail::native_input_profile profile{};
+    gameinput_detail::keyboard_seed_ticket keyboard_seed{};
     {
         std::scoped_lock lock{table_gate};
         if (index >= owners.size() || owners[index].generation != generation ||
@@ -363,6 +506,10 @@ void gameinput_runtime::implementation::fetch_seed_lane(std::size_t index,
             return;
         }
         profile = owners[index].reading_context.input_profile;
+        if (owners[index].source != nullptr &&
+            lane == gameinput_detail::native_reading_lane::gamepad) {
+            keyboard_seed = owners[index].source->before_keyboard_seed();
+        }
     }
     auto current = native->current(device, lane, profile);
     if (!current.has_value()) {
@@ -378,7 +525,8 @@ void gameinput_runtime::implementation::fetch_seed_lane(std::size_t index,
     auto& owner = owners[index];
     if (owner.generation == generation && owner.state == owner_phase::active &&
         !owner.retire_requested && owner.source != nullptr &&
-        owner.source->on_seed(seed, *current) == gameinput_detail::publication_outcome::closed) {
+        owner.source->on_seed(seed, *current, keyboard_seed) ==
+            gameinput_detail::publication_outcome::closed) {
         owner.retire_requested = true;
     }
 }

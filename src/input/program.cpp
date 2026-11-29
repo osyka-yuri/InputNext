@@ -1,4 +1,5 @@
 #include "program.hpp"
+#include "keyboard_key.hpp"
 #include "remappable_buttons.hpp"
 
 #include <inputnext/gamepad_state.hpp>
@@ -55,6 +56,13 @@ constexpr auto ordinary_buttons = []<std::size_t... Index>(std::index_sequence<I
     return is_pressed(frame, input) ? 1.0F : 0.0F;
 }
 
+[[nodiscard]] constexpr bool
+source_active(const physical_frame& frame, const source input, const route& mapping) noexcept {
+    const float value = value_of(frame, input);
+    return is_trigger_source(input) ? static_cast<double>(value) >= mapping.threshold
+                                    : value > 0.0F;
+}
+
 [[nodiscard]] constexpr bool identity_route(const source input, const route& mapping) noexcept {
     if (input == source::left_trigger) {
         return mapping.kind == target_kind::trigger && !mapping.right_trigger;
@@ -78,16 +86,23 @@ constexpr auto ordinary_buttons = []<std::size_t... Index>(std::index_sequence<I
         return false;
     }
     if (mapping.kind == target_kind::disabled) {
-        return !mapping.button.has_value() && !mapping.right_trigger && mapping.threshold == 0.5;
+        return !mapping.button.has_value() && !mapping.right_trigger && mapping.threshold == 0.5 &&
+               mapping.key == 0U;
     }
     if (mapping.kind == target_kind::button) {
-        return !mapping.right_trigger && mapping.button.has_value() &&
+        return !mapping.right_trigger && mapping.key == 0U && mapping.button.has_value() &&
                valid_target_button(*mapping.button) && std::isfinite(mapping.threshold) &&
                mapping.threshold > 0.0F && mapping.threshold <= 1.0F &&
                (is_trigger_source(input) || mapping.threshold == 0.5);
     }
-    return mapping.kind == target_kind::trigger && !mapping.button.has_value() &&
-           std::isfinite(mapping.threshold) && mapping.threshold == 0.5;
+    if (mapping.kind == target_kind::trigger) {
+        return !mapping.button.has_value() && mapping.key == 0U &&
+               std::isfinite(mapping.threshold) && mapping.threshold == 0.5;
+    }
+    return mapping.kind == target_kind::keyboard && !mapping.button.has_value() &&
+           !mapping.right_trigger && valid_keyboard_key(mapping.key) &&
+           std::isfinite(mapping.threshold) && mapping.threshold > 0.0 &&
+           mapping.threshold <= 1.0 && (is_trigger_source(input) || mapping.threshold == 0.5);
 }
 
 } // namespace
@@ -124,6 +139,10 @@ bool program::has_touch_routes() const noexcept {
     return touch_routes_;
 }
 
+bool program::has_keyboard_routes() const noexcept {
+    return keyboard_routes_;
+}
+
 bool program::is_identity() const noexcept {
     return identity_;
 }
@@ -158,11 +177,13 @@ std::optional<program> program_builder::build() const noexcept {
     }
     program result = value_;
     result.touch_routes_ = false;
+    result.keyboard_routes_ = false;
     result.identity_ = true;
     result.ordinary_identity_ = true;
     for (std::size_t index = 0U; index < result.routes_.size(); ++index) {
         const auto input = static_cast<source>(index);
         const auto& mapping = result.routes_[index];
+        result.keyboard_routes_ |= mapping.kind == target_kind::keyboard;
         if (input == source::touch_left || input == source::touch_right ||
             input == source::touch_fallback) {
             result.touch_routes_ |= mapping.kind != target_kind::disabled;
@@ -187,14 +208,12 @@ gamepad_state project(const physical_frame& frame, const program& mappings) noex
     for (std::size_t index = 0U; index < static_cast<std::size_t>(source::count); ++index) {
         const auto input = static_cast<source>(index);
         const route& mapping = mappings.mapping(input);
-        if (mapping.kind == target_kind::disabled) {
+        if (mapping.kind == target_kind::disabled || mapping.kind == target_kind::keyboard) {
             continue;
         }
         const float value = value_of(frame, input);
         if (mapping.kind == target_kind::button) {
-            const bool active = is_trigger_source(input)
-                                    ? static_cast<double>(value) >= mapping.threshold
-                                    : value > 0.0F;
+            const bool active = source_active(frame, input, mapping);
             if (active && mapping.button.has_value()) {
                 result.buttons |= static_cast<button_mask>(*mapping.button);
             }
@@ -204,6 +223,16 @@ gamepad_state project(const physical_frame& frame, const program& mappings) noex
         trigger = trigger < value ? value : trigger;
     }
     return result;
+}
+
+bool keyboard_source_active(const physical_frame& frame,
+    const source input,
+    const program& mappings) noexcept {
+    if (index_of(input) >= index_of(source::count)) {
+        return false;
+    }
+    const route& mapping = mappings.mapping(input);
+    return mapping.kind == target_kind::keyboard && source_active(frame, input, mapping);
 }
 
 } // namespace inputnext::input

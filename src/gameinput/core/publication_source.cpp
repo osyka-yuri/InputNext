@@ -1,8 +1,10 @@
 #include "publication_source.hpp"
 
+#include "gameinput/core/keyboard_tracker.hpp"
 #include "gameinput/history/history_capture.hpp"
 #include "gameinput/input_profile.hpp"
 #include "gameinput/reading_parts.hpp"
+#include "input/keyboard_events.hpp"
 #include "input/program.hpp"
 #include "input/touch_resolver.hpp"
 #include <inputnext/error.hpp>
@@ -13,6 +15,7 @@
 #include <cstdint>
 #include <limits>
 #include <mutex>
+#include <new>
 #include <optional>
 
 namespace inputnext::gameinput_detail {
@@ -54,12 +57,16 @@ merge_state(gamepad_state pad, bool guide_known, bool guide_pressed) noexcept {
 
 publication_source::publication_source(publication_epoch_seed seed,
     input::program mappings,
-    native_input_profile profile) noexcept
+    native_input_profile profile,
+    keyboard::input_sink* keyboard) noexcept
     : history_(mappings, profile),
       pad_epoch_(seed.pad_epoch),
       guide_epoch_(seed.guide_epoch),
       touch_epoch_(seed.touch_epoch),
       touch_enabled_(mappings.has_touch_routes() && profile.touch_enabled()) {
+    if (keyboard != nullptr && mappings.has_keyboard_routes()) {
+        keyboard_tracker_.reset(new (std::nothrow) keyboard_tracker{*keyboard, mappings});
+    }
 }
 
 bind_outcome publication_source::bind(producer_binding binding) {
@@ -82,12 +89,101 @@ seed_ticket publication_source::before_seed() const {
         .touch_generation = touch_.snapshot().epoch};
 }
 
-publication_outcome publication_source::on_callback(const reading_parts& parts) {
-    return apply(parts, {}, false);
+void publication_source::set_keyboard_connection(const std::uint64_t connection) noexcept {
+    if (keyboard_tracker_ == nullptr) {
+        return;
+    }
+    std::scoped_lock lock{mutex_};
+    if (!closed_) {
+        keyboard_tracker_->set_connection(connection);
+    }
 }
 
-publication_outcome publication_source::on_seed(seed_ticket ticket, const reading_parts& parts) {
-    return apply(parts, ticket, true);
+bool publication_source::has_keyboard_tracker() const noexcept {
+    return keyboard_tracker_ != nullptr;
+}
+
+std::uint64_t publication_source::keyboard_generation() const noexcept {
+    if (keyboard_tracker_ == nullptr) {
+        return 0U;
+    }
+    std::scoped_lock lock{mutex_};
+    return keyboard_tracker_->generation();
+}
+
+bool publication_source::begin_keyboard_generation(const keyboard_generation_seed seed) noexcept {
+    if (keyboard_tracker_ == nullptr) {
+        return false;
+    }
+    std::scoped_lock lock{mutex_};
+    if (closed_ || !keyboard_tracker_->begin_generation(seed)) {
+        return false;
+    }
+    if (pad_known_ && pad_source_timestamp_us_ > seed.cut && pad_observation_qpc_ != 0U) {
+        const reading_parts accepted_pad{
+            .pad = pad_state_,
+            .source_timestamp_us = pad_source_timestamp_us_,
+            .observation_qpc = pad_observation_qpc_,
+            .touch = pad_touch_observation_,
+        };
+        const auto ticket = keyboard_tracker_->before_seed();
+        const bool accept_touch =
+            touch_enabled_ && !touch_suspended_ && pad_touch_observation_accepted_;
+        keyboard_tracker_->seed(ticket, accepted_pad, true, accept_touch);
+    }
+    return true;
+}
+
+bool publication_source::keyboard_baseline_established() const noexcept {
+    if (keyboard_tracker_ == nullptr) {
+        return false;
+    }
+    std::scoped_lock lock{mutex_};
+    return keyboard_tracker_->baseline_established();
+}
+
+void publication_source::revoke_keyboard_generation() noexcept {
+    if (keyboard_tracker_ == nullptr) {
+        return;
+    }
+    std::scoped_lock lock{mutex_};
+    keyboard_tracker_->revoke_generation();
+}
+
+keyboard_seed_ticket publication_source::before_keyboard_seed() const noexcept {
+    if (keyboard_tracker_ == nullptr) {
+        return {};
+    }
+    std::scoped_lock lock{mutex_};
+    return keyboard_tracker_->before_seed();
+}
+
+void publication_source::seed_keyboard(const keyboard_seed_ticket ticket,
+    const reading_parts& parts) noexcept {
+    if (keyboard_tracker_ == nullptr) {
+        return;
+    }
+    std::scoped_lock lock{mutex_};
+    if (closed_ || parts.observation_qpc == 0U || !parts.pad.has_value() ||
+        !is_valid_gamepad_state(*parts.pad)) {
+        return;
+    }
+    const bool touch_applicable =
+        touch_enabled_ && !touch_suspended_ &&
+        ((parts.touch.has_value() &&
+             parts.touch->click_status != input::observation_status::not_applicable) ||
+            parts.pad.has_value());
+    keyboard_tracker_->seed(ticket, parts, true, touch_applicable);
+}
+
+publication_outcome publication_source::on_callback(const reading_parts& parts) {
+    return apply(parts, {}, false, {});
+}
+
+publication_outcome publication_source::on_seed(seed_ticket ticket,
+    const reading_parts& parts,
+    const keyboard_seed_ticket keyboard_ticket) {
+    return apply(parts, ticket, true, keyboard_ticket);
 }
 
 history_capture& publication_source::history() noexcept {
@@ -122,6 +218,11 @@ bool publication_source::invalidate_touch_locked(input_fallback_reason reason,
     if (revoke_profile) {
         touch_enabled_ = false;
     }
+    if (keyboard_tracker_ != nullptr) {
+        pad_touch_observation_.reset();
+        pad_touch_observation_accepted_ = false;
+        keyboard_tracker_->invalidate_touch();
+    }
     history_.invalidate_touch(resolved, reason, revoke_profile);
     return true;
 }
@@ -138,8 +239,10 @@ void publication_source::set_callback_coverage(bool active) {
     history_.set_callback_coverage(active);
 }
 
-publication_outcome
-publication_source::apply(const reading_parts& parts, seed_ticket ticket, bool is_seed) {
+publication_outcome publication_source::apply(const reading_parts& parts,
+    seed_ticket ticket,
+    bool is_seed,
+    const keyboard_seed_ticket keyboard_ticket) {
     std::scoped_lock lock{mutex_};
     if (closed_) {
         return publication_outcome::closed;
@@ -181,7 +284,7 @@ publication_source::apply(const reading_parts& parts, seed_ticket ticket, bool i
     if (!is_seed && !advance_callback_epochs(lanes.pad, lanes.guide, accept_touch)) {
         return publication_outcome::epoch_exhausted;
     }
-    return publish_selected(parts, lanes.pad, lanes.guide, accept_touch, is_seed);
+    return publish_selected(parts, lanes.pad, lanes.guide, accept_touch, is_seed, keyboard_ticket);
 }
 
 bool publication_source::advance_callback_epochs(bool accept_pad,
@@ -225,7 +328,8 @@ publication_outcome publication_source::publish_selected(const reading_parts& pa
     bool accept_pad,
     bool accept_guide,
     bool accept_touch,
-    bool is_seed) {
+    bool is_seed,
+    const keyboard_seed_ticket keyboard_ticket) {
     auto next_touch = touch_;
     if (accept_touch) {
         auto observation = parts.touch.value_or(input::touch_observation{});
@@ -264,6 +368,25 @@ publication_outcome publication_source::publish_selected(const reading_parts& pa
     touch_ = next_touch;
     last_source_timestamp_us_ = parts.source_timestamp_us;
     last_observation_qpc_ = parts.observation_qpc;
+    if (keyboard_tracker_ != nullptr) {
+        if (accept_pad) {
+            pad_source_timestamp_us_ = parts.source_timestamp_us;
+            pad_observation_qpc_ = parts.observation_qpc;
+        }
+        if (accept_pad || accept_touch) {
+            // A touch-only lane cannot establish the click state of the cached pad frame.
+            pad_touch_observation_accepted_ =
+                accept_pad && accept_touch && parts.touch.has_value() &&
+                parts.touch->click_status == input::observation_status::observed &&
+                parts.touch->source_timestamp == parts.source_timestamp_us;
+            pad_touch_observation_ = pad_touch_observation_accepted_ ? parts.touch : std::nullopt;
+        }
+        if (is_seed) {
+            keyboard_tracker_->seed(keyboard_ticket, parts, accept_pad, accept_touch);
+        } else {
+            keyboard_tracker_->observe(parts, accept_pad, accept_touch);
+        }
+    }
     capture_accepted(parts, accept_pad, accept_guide, accept_touch, is_seed);
     return publication_outcome::published;
 }
@@ -323,6 +446,9 @@ void publication_source::close() {
 }
 
 void publication_source::close_locked() {
+    if (keyboard_tracker_ != nullptr) {
+        keyboard_tracker_->close();
+    }
     closed_ = true;
     history_.close();
 }

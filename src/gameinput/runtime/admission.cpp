@@ -172,7 +172,8 @@ void gameinput_runtime::implementation::process_admission(owner_identity identit
         candidate = std::make_unique<gameinput_detail::publication_source>(
             gameinput_detail::publication_epoch_seed{},
             input_program,
-            input_profile);
+            input_profile,
+            keyboard_sink);
     } catch (const std::bad_alloc&) {
         retry_admission(identity, now);
         return;
@@ -252,6 +253,7 @@ gameinput_runtime::implementation::attach_admitted_owner(owner_identity identity
 
     owner.target = target;
     owner.source = source;
+    source->set_keyboard_connection(target.connection.value);
     owner.reader = reader;
     owner.residency = std::move(residency);
     owner.state = owner_phase::active;

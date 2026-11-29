@@ -4,6 +4,7 @@
 #include "effects/effects.hpp"
 #include "native_session.hpp"
 #include "native_session_dependencies.hpp"
+#include "runtime/keyboard/bridge.hpp"
 #include <inputnext/gameinput_runtime.hpp>
 
 #include <atomic>
@@ -60,6 +61,10 @@ void native_session::implementation::maintenance_loop() noexcept {
     if (!startup_ok) {
         terminate_after_failure(startup_error.value_or(unexpected_maintenance_failure()));
         return;
+    }
+
+    if (keyboard_bridge != nullptr) {
+        keyboard_bridge->start();
     }
 
     for (;;) {

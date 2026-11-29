@@ -57,6 +57,51 @@ TEST_CASE("profiles.input_defaults_keep_standard_routes_and_touch_mappings", "[u
     CHECK((state.buttons & static_cast<button_mask>(gamepad_button::view)) != 0U);
 }
 
+TEST_CASE("profiles.input_accepts_physical_keyboard_keys_and_preserves_gamepad_projection",
+    "[unit][profiles]") {
+    const auto parsed = parse_profile(R"(
+[input]
+remap = [
+    { from = "face_bottom", to = { key = "f5" } },
+    { from = "face_top", to = { key = "enter" } },
+    { from = "right_trigger", to = { key = "numpad_enter" }, threshold = 0.75 },
+    { from = "touchpad_left", to = { key = "right" } },
+]
+)");
+    REQUIRE(parsed.has_value());
+    REQUIRE(parsed->diagnostics.empty());
+
+    const auto& mappings = parsed->settings.input;
+    CHECK(mappings.has_keyboard_routes());
+    CHECK(mappings.has_touch_routes());
+    CHECK(mappings.mapping(source::face_bottom).kind == target_kind::keyboard);
+    CHECK(mappings.mapping(source::face_bottom).key == 0x3fU);
+    CHECK(mappings.mapping(source::face_top).key == 0x1cU);
+    CHECK(mappings.mapping(source::right_trigger).key == 0xe01cU);
+    CHECK(mappings.mapping(source::face_top).key != mappings.mapping(source::right_trigger).key);
+    CHECK(mappings.mapping(source::right_trigger).threshold == 0.75);
+    CHECK(mappings.mapping(source::touch_left).key == 0xe04dU);
+
+    physical_frame frame;
+    frame.pad.buttons = static_cast<button_mask>(gamepad_button::south) |
+                        static_cast<button_mask>(gamepad_button::east) |
+                        static_cast<button_mask>(gamepad_button::north) |
+                        static_cast<button_mask>(gamepad_button::guide);
+    frame.pad.right_trigger = 0.75F;
+    frame.touch = touch_source::left;
+    const auto state = inputnext::input::project(frame, mappings);
+    CHECK(state.buttons == (static_cast<button_mask>(gamepad_button::east) |
+                               static_cast<button_mask>(gamepad_button::guide)));
+    CHECK(state.right_trigger == 0.0F);
+    CHECK(keyboard_source_active(frame, source::face_bottom, mappings));
+    CHECK(keyboard_source_active(frame, source::face_top, mappings));
+    CHECK(keyboard_source_active(frame, source::right_trigger, mappings));
+    CHECK(keyboard_source_active(frame, source::touch_left, mappings));
+
+    frame.pad.right_trigger = 0.74F;
+    CHECK_FALSE(keyboard_source_active(frame, source::right_trigger, mappings));
+}
+
 TEST_CASE("profiles.input_maps_sources_simultaneously_and_keeps_touch_independent",
     "[unit][profiles]") {
     std::string_view document;
@@ -236,12 +281,21 @@ TEST_CASE("profiles.input_rejects_invalid_explicit_rules_atomically", "[unit][pr
         "{ from = 'square', to = 'touchpad_left' }",
         "{ from = 'square', to = 'circle', extra = true }",
         "{ from = 'square', to = 'circle', threshold = 0.5 }",
+        "{ from = 'cross', to = { key = 'f5', extra = 'value' } }",
+        "{ from = 'cross', to = { scan = 0x3f } }",
+        "{ from = 'cross', to = { key = 0x3f } }",
+        "{ from = 'cross', to = { key = 'F5' } }",
+        "{ from = 'cross', to = { key = 'sysrq' } }",
+        "{ from = 'cross', to = { key = '0x3f' } }",
+        "{ from = 'cross', to = { key = 'f5' }, threshold = 0.5 }",
         "{ from = 'l2', to = 'r2', threshold = 0.5 }",
         "{ from = 'l2', to = 'disabled', threshold = 0.5 }",
         "{ from = 'l2', to = 'l1', threshold = '0.5' }",
         "{ from = 'l2', to = 'l1', threshold = nan }",
         "{ from = 'l2', to = 'l1', threshold = 0 }",
         "{ from = 'l2', to = 'l1', threshold = 1.1 }",
+        "{ from = 'l2', to = { key = 'f5' }, threshold = 0 }",
+        "{ from = 'l2', to = { key = 'f5' }, threshold = 1.1 }",
     });
     for (const auto invalid_rule : invalid_rules) {
         CAPTURE(invalid_rule);

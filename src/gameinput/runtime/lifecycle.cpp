@@ -3,6 +3,7 @@
 #include "factory.hpp"
 #include "gameinput/core/publication_source.hpp"
 #include "gameinput/native/native_gameinput.hpp"
+#include "input/keyboard_events.hpp"
 #include "input/program.hpp"
 #include "metadata/provider.hpp"
 #include "metadata/windows/provider.hpp"
@@ -62,10 +63,12 @@ gameinput_runtime::implementation::implementation(device_registry& device_regist
     gameinput_options runtime_options,
     std::unique_ptr<gameinput_detail::native_gameinput> native_port,
     std::unique_ptr<metadata_provider> metadata_port,
-    input::program mappings)
+    input::program mappings,
+    keyboard::input_sink* keyboard_port)
     : registry(device_registry),
       options(std::move(runtime_options)),
       input_program(mappings),
+      keyboard_sink(keyboard_port),
       native(std::move(native_port)),
       metadata(std::move(metadata_port)),
       history_provider_port(*this),
@@ -143,6 +146,7 @@ void gameinput_runtime::implementation::maintain(maintenance_time now) {
     service_reading_drains(now);
     service_releasable_owners();
     service_admissions(now);
+    service_keyboard_sources(now);
     service_readings(now);
     service_facts_refresh(now);
     service_rescan(now);
@@ -193,6 +197,9 @@ std::optional<maintenance_time> gameinput_runtime::implementation::next_owner_de
     }
     if (!owner.metadata_fault && owner.facts_requested != owner.facts_installed) {
         include_deadline(result, owner.facts_retry_at);
+    }
+    if (owner.keyboard_baseline_pending) {
+        include_deadline(result, owner.keyboard_baseline_retry_at);
     }
     return result;
 }
@@ -690,12 +697,14 @@ std::unique_ptr<gameinput_runtime> gameinput_detail::runtime_factory::create(
     gameinput_options options,
     std::unique_ptr<gameinput_detail::native_gameinput> native,
     std::unique_ptr<metadata_provider> metadata,
-    input::program mappings) {
+    input::program mappings,
+    keyboard::input_sink* keyboard) {
     auto implementation = std::make_unique<gameinput_runtime::implementation>(registry,
         std::move(options),
         std::move(native),
         std::move(metadata),
-        mappings);
+        mappings,
+        keyboard);
     return std::unique_ptr<gameinput_runtime>{new gameinput_runtime{std::move(implementation)}};
 }
 

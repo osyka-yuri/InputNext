@@ -40,17 +40,22 @@ enum class source : std::uint8_t {
     count,
 };
 
+static_assert(static_cast<std::uint8_t>(source::dpad_up) == 0U);
+static_assert(static_cast<std::uint8_t>(source::touch_fallback) == 18U);
+static_assert(static_cast<std::uint8_t>(source::count) == 19U);
+
 [[nodiscard]] constexpr bool is_trigger_source(const source input) noexcept {
     return input == source::left_trigger || input == source::right_trigger;
 }
 
-enum class target_kind : std::uint8_t { disabled, button, trigger };
+enum class target_kind : std::uint8_t { disabled, button, trigger, keyboard };
 
 struct route final {
     target_kind kind{target_kind::disabled};
     std::optional<gamepad_button> button = std::nullopt;
     bool right_trigger{};
     double threshold{0.5};
+    std::uint16_t key{};
 
     friend constexpr bool operator==(const route&, const route&) noexcept = default;
 };
@@ -65,6 +70,7 @@ public:
     [[nodiscard]] static program identity() noexcept;
     [[nodiscard]] static program defaults() noexcept;
     [[nodiscard]] bool has_touch_routes() const noexcept;
+    [[nodiscard]] bool has_keyboard_routes() const noexcept;
     [[nodiscard]] bool is_identity() const noexcept;
     [[nodiscard]] bool is_ordinary_identity() const noexcept;
     [[nodiscard]] const route& mapping(source input) const noexcept;
@@ -75,6 +81,7 @@ private:
     friend class program_builder;
     std::array<route, static_cast<std::size_t>(source::count)> routes_{};
     bool touch_routes_{};
+    bool keyboard_routes_{};
     bool identity_{true};
     bool ordinary_identity_{true};
 };
@@ -94,5 +101,9 @@ private:
 
 // Projects every source from the same physical frame. Routes never feed other routes.
 [[nodiscard]] gamepad_state project(const physical_frame& frame, const program& mappings) noexcept;
+
+// Evaluates the physical contribution consumed by a keyboard route, without delivering input.
+[[nodiscard]] bool
+keyboard_source_active(const physical_frame& frame, source input, const program& mappings) noexcept;
 
 } // namespace inputnext::input

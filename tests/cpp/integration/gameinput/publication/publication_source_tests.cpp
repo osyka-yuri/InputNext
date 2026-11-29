@@ -1,12 +1,13 @@
-#include "gameinput/core/publication_source.hpp"
+#include "publication_source_test_support.hpp"
 
+#include "gameinput/core/publication_source.hpp"
 #include "gameinput/reading_parts.hpp"
 #include "support/history/history_capture_test_access.hpp"
-#include <inputnext/device_identity.hpp>
 #include <inputnext/device_registry.hpp>
 #include <inputnext/error.hpp>
 #include <inputnext/gamepad_state.hpp>
 #include <inputnext/history.hpp>
+#include <inputnext/input_binding.hpp>
 #include <inputnext/source_lifetime.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -26,56 +27,9 @@ namespace {
 
 using namespace inputnext;
 using namespace inputnext::gameinput_detail;
+using namespace inputnext::gameinput_test_support;
 
 constexpr button_mask guide_mask = static_cast<button_mask>(gamepad_button::guide);
-
-[[nodiscard]] runtime_id make_runtime() {
-    runtime_id value{};
-    value.bytes[0U] = std::byte{0xA5};
-    return value;
-}
-
-[[nodiscard]] gamepad_state make_pad(button_mask buttons, float axis = 0.25F) {
-    return gamepad_state{
-        .buttons = buttons,
-        .left_stick = {.x = axis, .y = -axis},
-        .right_stick = {.x = 1.0F - axis, .y = axis - 1.0F},
-        .left_trigger = axis,
-        .right_trigger = 1.0F - axis,
-    };
-}
-
-[[nodiscard]] reading_parts
-pad_read(gamepad_state pad, std::uint64_t timestamp = 100U, std::uint64_t qpc = 1000U) {
-    return reading_parts{
-        .pad = pad,
-        .guide = std::nullopt,
-        .source_timestamp_us = timestamp,
-        .observation_qpc = qpc,
-    };
-}
-
-class publication_fixture final {
-public:
-    explicit publication_fixture(publication_epoch_seed seed = {}) : registry(make_runtime()) {
-        auto candidate = std::make_unique<publication_source>(seed);
-        source = candidate.get();
-        std::unique_ptr<source_lifetime> owner{std::move(candidate)};
-        auto admitted = registry.admit(owner);
-        if (!admitted.has_value()) {
-            return;
-        }
-        connection = admitted.value();
-        bind_result = source->bind(connection.producer);
-    }
-
-    [[nodiscard]] bool ready() const noexcept { return bind_result == bind_outcome::bound; }
-
-    device_registry registry;
-    publication_source* source{};
-    admitted_connection connection{};
-    bind_outcome bind_result{bind_outcome::closed};
-};
 
 class start_gate final {
 public:

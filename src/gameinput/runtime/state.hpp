@@ -1,10 +1,12 @@
 #pragma once
 
+#include "gameinput/core/keyboard_tracker.hpp"
 #include "gameinput/input_profile.hpp"
 #include "gameinput/native/native_gameinput.hpp"
 #include "gameinput/reading_parts.hpp"
 #include "history/cursor.hpp"
 #include "history/store.hpp"
+#include "input/keyboard_events.hpp"
 #include "input/program.hpp"
 #include "metadata/provider.hpp"
 #include "owner_identity.hpp"
@@ -98,6 +100,7 @@ struct gameinput_runtime::implementation final {
         std::optional<maintenance_time> registration_retry_at;
         std::optional<maintenance_time> reading_drain_retry_at;
         std::optional<maintenance_time> poll_at;
+        std::optional<maintenance_time> keyboard_baseline_retry_at;
         std::optional<maintenance_time> facts_retry_at;
         std::optional<maintenance_time> admission_retry_at;
         reading_owner reading_owner_context{};
@@ -114,6 +117,7 @@ struct gameinput_runtime::implementation final {
         bool release_inflight{};
         bool reading_registration_inflight{};
         bool registration_failed{};
+        bool keyboard_baseline_pending{};
         bool metadata_fault{};
     };
 
@@ -178,7 +182,8 @@ struct gameinput_runtime::implementation final {
         gameinput_options runtime_options,
         std::unique_ptr<gameinput_detail::native_gameinput> native_port,
         std::unique_ptr<metadata_provider> metadata_port,
-        input::program mappings = input::program::identity());
+        input::program mappings = input::program::identity(),
+        keyboard::input_sink* keyboard_port = nullptr);
 
     ~implementation() = default;
     implementation(const implementation&) = delete;
@@ -227,6 +232,11 @@ struct gameinput_runtime::implementation final {
     void service_reading_drains(maintenance_time now);
     void service_admissions(maintenance_time now);
     void service_readings(maintenance_time now);
+    void service_keyboard_sources(maintenance_time now);
+    void revoke_keyboard_sources();
+    [[nodiscard]] bool begin_keyboard_generation(std::uint64_t generation, maintenance_time now);
+    void service_keyboard_baselines(maintenance_time now);
+    void service_keyboard_baseline(std::size_t index, maintenance_time now);
     void try_register_readings(std::size_t index, std::uint64_t generation, maintenance_time now);
     void seed_current(std::size_t index,
         std::uint64_t generation,
@@ -292,6 +302,7 @@ struct gameinput_runtime::implementation final {
     device_registry& registry;
     gameinput_options options;
     const input::program input_program;
+    keyboard::input_sink* keyboard_sink{};
     std::unique_ptr<gameinput_detail::native_gameinput> native;
     std::unique_ptr<metadata_provider> metadata;
     history_provider history_provider_port;

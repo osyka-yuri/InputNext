@@ -39,7 +39,8 @@ namespace {
 
 class profile_session final {
 public:
-    explicit profile_session(const profiles::profile& settings) {
+    explicit profile_session(const profiles::profile& settings,
+        const button_mask buttons = static_cast<button_mask>(gamepad_button::south)) {
         auto port = std::make_unique<fake_gameinput>();
         native_ = port.get();
         native_->device_facts = runtime_fixture::native_facts(u"profile-endpoint");
@@ -60,9 +61,7 @@ public:
         const auto device = handle(device_memory_);
         native_->set_current(device,
             native_reading_lane::gamepad,
-            pad_parts(test_pad(static_cast<button_mask>(gamepad_button::south)),
-                100U,
-                current_qpc()));
+            pad_parts(test_pad(buttons), 100U, current_qpc()));
 
         native_session_dependencies dependencies{};
         dependencies.audio_factory = test::audio::make_unavailable_native_port_factory();
@@ -129,6 +128,13 @@ public:
                ERROR_DEVICE_NOT_CONNECTED;
     }
 
+    [[nodiscard]] bool presents_buttons(const WORD buttons) const {
+        XINPUT_STATE state{};
+        return session_->presentation().get_state(xinput::flavor::v1_4, 0U, &state) ==
+                   ERROR_SUCCESS &&
+               state.Gamepad.wButtons == buttons;
+    }
+
     [[nodiscard]] std::shared_ptr<raw_report_test_controls> reports() const noexcept {
         return reports_;
     }
@@ -165,6 +171,23 @@ TEST_CASE("runtime.session.parsed_profile_reaches_the_native_usb_sink",
     REQUIRE(fixture.delivered_profile());
     fixture.shutdown();
     CHECK(fixture.reports()->report_releases() == fixture.reports()->report_creations());
+}
+
+TEST_CASE("runtime.session.keyboard_companion_unavailable_preserves_gamepad_projection",
+    "[integration][runtime][session][profiles][keyboard]") {
+    const auto parsed = profiles::parse_profile(R"toml(
+[input]
+remap = [{ from = "face_bottom", to = { key = "f5" } }]
+)toml");
+    REQUIRE(parsed.has_value());
+    REQUIRE(parsed->diagnostics.empty());
+    REQUIRE(parsed->settings.input.has_keyboard_routes());
+    profile_session fixture{parsed->settings,
+        static_cast<button_mask>(gamepad_button::south) |
+            static_cast<button_mask>(gamepad_button::north)};
+    // The fixture's synthetic GameInput library path intentionally has no companion.
+    REQUIRE(fixture.start());
+    CHECK(wait_until([&fixture] { return fixture.presents_buttons(XINPUT_GAMEPAD_Y); }));
 }
 
 TEST_CASE("runtime.session.profile_file_child", "[.owned-child]") {
