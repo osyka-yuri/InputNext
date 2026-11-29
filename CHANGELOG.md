@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0]
+
+### Added
+
+- Map controller buttons, triggers, and DualSense touchpad clicks on supported connections to individual keys in `inputnext.toml`. Games must accept injected keyboard input alongside gamepad input.
+- Install the bundled `inputnext-keyboard.exe` beside `inputnext_runtime.dll` to enable keyboard delivery. The companion attempts to release held keys on focus loss, sleep, or game exit.
+
 ## [1.2.0]
 
 ### Added
