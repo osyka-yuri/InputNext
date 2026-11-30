@@ -1,5 +1,5 @@
 add_library(inputnext_core STATIC
-    core.cpp
+    service.cpp
     device_catalogue.cpp
     device_identity.cpp
     history_status.cpp

@@ -1,4 +1,4 @@
-#include "gameinput/native/gameinput_value_mapping.hpp"
+#include "gameinput/native/value_mapping.hpp"
 
 #include <inputnext/gamepad_state.hpp>
 #include <inputnext/output.hpp>

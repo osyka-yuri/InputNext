@@ -1,7 +1,7 @@
 add_executable(inputnext_effects_api_tests
-    effects_api_tests.cpp
-    effects_example_tests.cpp
-    effects_api_pcm_overlap_tests.cpp
+    api_tests.cpp
+    example_tests.cpp
+    pcm_overlap_tests.cpp
     "${PROJECT_SOURCE_DIR}/examples/effects/effects_demo.c"
     "${PROJECT_SOURCE_DIR}/tests/cpp/integration/runtime/bootstrap/runtime_api_test_composition.cpp"
 )

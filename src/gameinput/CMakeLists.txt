@@ -10,7 +10,7 @@ target_include_directories(inputnext_gameinput_history_clock PRIVATE
 target_link_libraries(inputnext_gameinput_history_clock PUBLIC inputnext_input)
 inputnext_configure_target(inputnext_gameinput_history_clock)
 
-add_library(inputnext_gameinput_port STATIC native/native_gameinput.cpp)
+add_library(inputnext_gameinput_port STATIC native/port.cpp)
 target_include_directories(inputnext_gameinput_port PRIVATE
     "${PROJECT_SOURCE_DIR}/src"
 )
@@ -18,8 +18,8 @@ target_link_libraries(inputnext_gameinput_port PUBLIC inputnext_input)
 inputnext_configure_target(inputnext_gameinput_port)
 
 add_library(inputnext_gameinput_capture STATIC
-    history/history_capture_log.cpp
-    history/history_capture.cpp
+    history/capture_log.cpp
+    history/capture.cpp
 )
 target_include_directories(inputnext_gameinput_capture PRIVATE
     "${PROJECT_SOURCE_DIR}/src"
@@ -27,7 +27,7 @@ target_include_directories(inputnext_gameinput_capture PRIVATE
 target_link_libraries(inputnext_gameinput_capture PUBLIC inputnext_input)
 inputnext_configure_target(inputnext_gameinput_capture)
 
-add_library(inputnext_gameinput_history STATIC history/source_history_cursor.cpp)
+add_library(inputnext_gameinput_history STATIC history/source_cursor.cpp)
 target_include_directories(inputnext_gameinput_history PRIVATE
     "${PROJECT_SOURCE_DIR}/src"
 )
@@ -58,8 +58,8 @@ if(INPUTNEXT_BUILD_GAMEINPUT)
         native/windows_raw_output_report.cpp
         native/windows_history_cursor.cpp
         native/windows_input_profile.cpp
-        native/native_history_cursor.cpp
-        native/gameinput_value_mapping.cpp
+        native/history_cursor.cpp
+        native/value_mapping.cpp
     )
     target_include_directories(inputnext_gameinput_native
         PUBLIC "${PROJECT_SOURCE_DIR}/include"

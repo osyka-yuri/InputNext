@@ -1,15 +1,15 @@
 add_library(inputnext_output_policy STATIC
     policy/body.cpp
-    policy/policy.cpp
+    policy/arbitration.cpp
 )
 target_include_directories(inputnext_output_policy PUBLIC "${PROJECT_SOURCE_DIR}/include")
 inputnext_configure_target(inputnext_output_policy)
 
 add_library(inputnext_output_pcm STATIC
-    pcm/body_pcm_policy.cpp
-    pcm/body_pcm_store.cpp
-    pcm/body_pcm_storage.cpp
-    pcm/body_pcm_preparer.cpp
+    pcm/body_policy.cpp
+    pcm/body_store.cpp
+    pcm/body_storage.cpp
+    pcm/body_preparer.cpp
 )
 target_include_directories(inputnext_output_pcm
     PUBLIC "${PROJECT_SOURCE_DIR}/include"
@@ -19,7 +19,7 @@ inputnext_configure_target(inputnext_output_pcm)
 
 add_library(inputnext_body_playback STATIC
     playback/body_pcm_mixer.cpp
-    playback/body_playback_bank.cpp
+    playback/body_bank.cpp
     playback/body_render_permit.cpp
 )
 target_include_directories(inputnext_body_playback
@@ -44,7 +44,7 @@ add_library(inputnext_output_authority STATIC
     body/playback_lifecycle.cpp
     body/authority.cpp
     body/lifecycle.cpp
-    composition/composition.cpp
+    composition/authority_owner.cpp
     composition/internal_producer.cpp
     xinput/rumble.cpp
     projection/represented.cpp
@@ -84,10 +84,10 @@ inputnext_configure_target(inputnext_output_execution_engine)
 function(inputnext_add_output_executor target)
     add_library(${target} STATIC
         "${PROJECT_SOURCE_DIR}/src/output/render/control.cpp"
-        "${PROJECT_SOURCE_DIR}/src/output/executor/executor.cpp"
-        "${PROJECT_SOURCE_DIR}/src/output/executor/executor_coordinator.cpp"
-        "${PROJECT_SOURCE_DIR}/src/output/executor/executor_registration.cpp"
-        "${PROJECT_SOURCE_DIR}/src/output/executor/executor_workers.cpp"
+        "${PROJECT_SOURCE_DIR}/src/output/executor/lifecycle.cpp"
+        "${PROJECT_SOURCE_DIR}/src/output/executor/coordinator.cpp"
+        "${PROJECT_SOURCE_DIR}/src/output/executor/backend_registration.cpp"
+        "${PROJECT_SOURCE_DIR}/src/output/executor/workers.cpp"
         ${ARGN}
     )
     target_include_directories(${target}

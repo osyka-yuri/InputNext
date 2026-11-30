@@ -2,7 +2,7 @@
 
 #include "error_mapping.hpp"
 
-#include "effects/effects.hpp"
+#include "effects/service.hpp"
 
 #include <inputnext/output.hpp>
 #include <inputnext/output_authority.hpp>

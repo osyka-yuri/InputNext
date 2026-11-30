@@ -5,10 +5,10 @@ add_library(inputnext_runtime_session STATIC
     system_input/pipe_io.cpp
     system_input/transport.cpp
     system_input/wire.cpp
-    session/native_session.cpp
-    session/native_session_prepare.cpp
-    session/native_session_maintenance.cpp
-    session/native_session_shutdown.cpp
+    session/native.cpp
+    session/prepare.cpp
+    session/maintenance.cpp
+    session/shutdown.cpp
     session/native_paths.cpp
 )
 target_include_directories(inputnext_runtime_session
@@ -56,7 +56,7 @@ add_library(inputnext_runtime_core OBJECT
     abi/effects/projection_body.cpp
     abi/effects/projection_discrete.cpp
     abi/effects/projection_progress.cpp
-    bootstrap/bootstrap_owner.cpp
+    bootstrap/owner.cpp
 )
 target_include_directories(inputnext_runtime_core
     PUBLIC "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/sdk"

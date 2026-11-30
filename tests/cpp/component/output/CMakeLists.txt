@@ -1,20 +1,20 @@
 add_executable(inputnext_output_component_tests
     authority/arbitration_tests.cpp
-    authority/authority_identity_tests.cpp
-    authority/authority_lifecycle_tests.cpp
-    authority/authority_tests.cpp
+    authority/identity_tests.cpp
+    authority/lifecycle_tests.cpp
+    authority/transaction_tests.cpp
     authority/body_audio_route_tests.cpp
-    authority/body_authority_tests.cpp
+    authority/body_lease_tests.cpp
     authority/body_capacity_tests.cpp
     authority/body_lifecycle_tests.cpp
-    authority/body_playback_authority_tests.cpp
+    authority/body_playback_tests.cpp
     authority/body_route_qualification_tests.cpp
     authority/concurrency_tests.cpp
     authority/execution_owner_tests.cpp
     authority/execution_qualification_tests.cpp
-    authority/authority_focus_tests.cpp
+    authority/focus_tests.cpp
     authority/internal_producer_tests.cpp
-    authority/authority_timing_tests.cpp
+    authority/timing_tests.cpp
     authority/xinput_rumble_tests.cpp
     authority/window_rumble_tests.cpp
 )
@@ -29,9 +29,9 @@ target_link_libraries(inputnext_output_component_tests PRIVATE
 inputnext_configure_target(inputnext_output_component_tests)
 
 add_executable(inputnext_body_pcm_component_tests
-    pcm/pcm_accounting_tests.cpp
-    pcm/pcm_lifetime_tests.cpp
-    pcm/pcm_validation_tests.cpp
+    pcm/accounting_tests.cpp
+    pcm/lifetime_tests.cpp
+    pcm/validation_tests.cpp
 )
 target_include_directories(inputnext_body_pcm_component_tests PRIVATE
     "${PROJECT_SOURCE_DIR}/src"
@@ -42,7 +42,7 @@ target_link_libraries(inputnext_body_pcm_component_tests PRIVATE
 )
 inputnext_configure_target(inputnext_body_pcm_component_tests)
 
-add_executable(inputnext_body_playback_component_tests playback/playback_bank_tests.cpp)
+add_executable(inputnext_body_playback_component_tests playback/bank_tests.cpp)
 target_include_directories(inputnext_body_playback_component_tests PRIVATE
     "${PROJECT_SOURCE_DIR}/src"
     "${PROJECT_SOURCE_DIR}/tests/support"
@@ -78,15 +78,15 @@ add_executable(inputnext_output_execution_component_tests
     execution/finite_submission_tests.cpp
     execution/native_observation_tests.cpp
     execution/body_route_registration_tests.cpp
-    execution/execution_engine_backoff_qualification_tests.cpp
-    execution/execution_engine_backoff_tests.cpp
-    execution/execution_engine_capacity_tests.cpp
-    execution/execution_engine_drive_tests.cpp
-    execution/execution_engine_registration_tests.cpp
-    execution/execution_engine_refresh_tests.cpp
-    execution/execution_engine_retirement_tests.cpp
-    execution/execution_engine_retry_tests.cpp
-    execution/execution_engine_wait_tests.cpp
+    execution/engine_backoff_qualification_tests.cpp
+    execution/engine_backoff_tests.cpp
+    execution/engine_capacity_tests.cpp
+    execution/engine_drive_tests.cpp
+    execution/engine_registration_tests.cpp
+    execution/engine_refresh_tests.cpp
+    execution/engine_retirement_tests.cpp
+    execution/engine_retry_tests.cpp
+    execution/engine_wait_tests.cpp
 )
 target_include_directories(inputnext_output_execution_component_tests PRIVATE
     "${PROJECT_SOURCE_DIR}/src"
@@ -113,9 +113,9 @@ target_compile_definitions(inputnext_output_executor_test_runtime
 )
 
 add_executable(inputnext_output_executor_component_tests
-    executor/executor_delivery_tests.cpp
-    executor/executor_lifecycle_tests.cpp
-    executor/executor_registration_tests.cpp
+    executor/delivery_tests.cpp
+    executor/lifecycle_tests.cpp
+    executor/registration_tests.cpp
 )
 target_include_directories(inputnext_output_executor_component_tests PRIVATE
     "${PROJECT_SOURCE_DIR}/src"

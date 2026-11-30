@@ -4,7 +4,7 @@
 #include "dinput/force_feedback/parameters.hpp"
 #include "dinput/force_feedback/playback.hpp"
 #include "dinput/native_types.hpp"
-#include "output/composition/composition.hpp"
+#include "output/composition/authority_owner.hpp"
 #include "output/composition/window_acquisition.hpp"
 #include "service.hpp"
 #include <inputnext/device_identity.hpp>

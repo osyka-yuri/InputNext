@@ -1,7 +1,7 @@
 #include <inputnext/output_body_playback.hpp>
 
+#include "body_bank.hpp"
 #include "body_pcm_mixer.hpp"
-#include "body_playback_bank.hpp"
 
 #include <atomic>
 #include <cstddef>

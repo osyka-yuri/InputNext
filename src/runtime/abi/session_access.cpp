@@ -1,7 +1,7 @@
 #include "session_access.hpp"
 
-#include "runtime/bootstrap/bootstrap_owner.hpp"
-#include "runtime/session/native_session.hpp"
+#include "runtime/bootstrap/owner.hpp"
+#include "runtime/session/native.hpp"
 #include "runtime_api_internal.hpp"
 
 namespace inputnext::runtime_detail {

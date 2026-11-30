@@ -1,6 +1,6 @@
-#include "core_test_support.hpp"
+#include "test_support.hpp"
 
-#include "core/core.hpp"
+#include "core/service.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 

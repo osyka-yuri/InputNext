@@ -1,8 +1,8 @@
 #include "connection_test_support.hpp"
 
-#include "cpp/integration/gameinput/runtime/runtime_metadata_test_support.hpp"
-#include "cpp/integration/gameinput/runtime/runtime_test_support.hpp"
-#include "gameinput/native/native_gameinput.hpp"
+#include "cpp/integration/gameinput/runtime/metadata_test_support.hpp"
+#include "cpp/integration/gameinput/runtime/test_support.hpp"
+#include "gameinput/native/port.hpp"
 #include "gameinput/output/usb/qualification.hpp"
 #include <inputnext/device_metadata.hpp>
 #include <inputnext/gameinput_runtime.hpp>

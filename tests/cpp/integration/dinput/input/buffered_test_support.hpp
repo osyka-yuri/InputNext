@@ -1,12 +1,12 @@
 #pragma once
 
-#include "cpp/integration/core/core_test_support.hpp"
+#include "cpp/integration/core/test_support.hpp"
 #include "cpp/integration/dinput/input/support.hpp"
-#include "cpp/integration/gameinput/runtime/runtime_history_test_support.hpp"
-#include "cpp/integration/gameinput/runtime/runtime_test_support.hpp"
+#include "cpp/integration/gameinput/runtime/history_test_support.hpp"
+#include "cpp/integration/gameinput/runtime/test_support.hpp"
 #include "dinput/property_abi.h"
-#include "gameinput/native/native_gameinput.hpp"
-#include "gameinput/native/native_history.hpp"
+#include "gameinput/native/history.hpp"
+#include "gameinput/native/port.hpp"
 #include <inputnext/gamepad_state.hpp>
 #include <inputnext/input_sample.hpp>
 

@@ -1,5 +1,5 @@
-#include "core/core.hpp"
-#include "cpp/integration/core/core_test_support.hpp"
+#include "core/service.hpp"
+#include "cpp/integration/core/test_support.hpp"
 #include "cpp/integration/dinput/input/support.hpp"
 #include "dinput/input_access.hpp"
 

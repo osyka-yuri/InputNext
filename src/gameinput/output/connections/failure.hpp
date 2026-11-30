@@ -1,6 +1,6 @@
 #pragma once
 
-#include "gameinput/native/native_gameinput.hpp"
+#include "gameinput/native/port.hpp"
 #include "manager.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/device_metadata.hpp>

@@ -1,6 +1,6 @@
 #include "qualification.hpp"
 
-#include "gameinput/native/native_gameinput.hpp"
+#include "gameinput/native/port.hpp"
 #include <inputnext/native_output.hpp>
 #include <inputnext/output_execution.hpp>
 

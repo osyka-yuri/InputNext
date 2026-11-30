@@ -1,6 +1,6 @@
 #include <inputnext/output.hpp>
 
-#include "output/policy/policy.hpp"
+#include "output/policy/arbitration.hpp"
 #include <optional>
 
 #include <catch2/catch_test_macros.hpp>

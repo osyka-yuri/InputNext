@@ -11,7 +11,7 @@
 #include "gameinput_probe/output/session.hpp"
 #include "gameinput_probe/process/executable_path.hpp"
 
-#include "audio/audio_service.hpp"
+#include "audio/service.hpp"
 
 #include <inputnext/device_identity.hpp>
 #include <inputnext/gameinput_runtime.hpp>

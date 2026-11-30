@@ -2,8 +2,8 @@
 
 #include "output/authority/incarnation.hpp"
 #include "output/authority/state.hpp"
-#include "output/playback/body_playback_bank.hpp"
-#include "output/policy/policy.hpp"
+#include "output/playback/body_bank.hpp"
+#include "output/policy/arbitration.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/device_registry.hpp>
 #include <inputnext/focus.hpp>

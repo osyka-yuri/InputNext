@@ -1,13 +1,13 @@
 #include "windows_history_cursor.hpp"
 
 #include "gameinput/input_profile.hpp"
-#include "gameinput_value_mapping.hpp"
+#include "history.hpp"
+#include "history_api.hpp"
+#include "history_cursor.hpp"
 #include "input/touch_resolver.hpp"
-#include "native_gameinput.hpp"
-#include "native_history.hpp"
-#include "native_history_api.hpp"
-#include "native_history_cursor.hpp"
+#include "port.hpp"
 #include "touch_reading.hpp"
+#include "value_mapping.hpp"
 #include <inputnext/gamepad_state.hpp>
 
 #include <expected>

@@ -5,7 +5,7 @@
 #include "dinput/force_feedback/parameters.hpp"
 #include "dinput/format.hpp"
 #include "dinput/native_types.hpp"
-#include "output/composition/composition.hpp"
+#include "output/composition/authority_owner.hpp"
 #include "output/composition/window_acquisition.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/output_executor.hpp>

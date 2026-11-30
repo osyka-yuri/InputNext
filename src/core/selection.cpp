@@ -1,6 +1,6 @@
-#include "core_state.hpp"
+#include "state.hpp"
 
-#include "core.hpp"
+#include "service.hpp"
 #include <inputnext/device_identity.hpp>
 
 #include <algorithm>

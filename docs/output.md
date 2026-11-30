@@ -18,7 +18,7 @@ Each authority has separate pools of 32 public and 32 internal records. Both ope
 
 `inspect` returns stored information about an open record and services local TTL expiry. Its foreground field is the opening epoch. It does not freshly qualify the connection or foreground eligibility; success grants no execution permission. Focus or retirement cleanup can remain pending until a qualifying operation or `maintain` observes it. A retained closed identity returns `revoked`; an unknown or reclaimed identity returns `stale_context`. Close retrieves the retained receipt.
 
-Public contexts have fixed `game_semantic` priority. [Trusted composition](../src/output/composition/composition.hpp) owns its authority and issues [internal producers](../src/output/composition/internal_producer.hpp) with an immutable owner key, priority, TTL permission and foreground policy. A borrowed public authority cannot issue producers.
+Public contexts have fixed `game_semantic` priority. Trusted composition owns its authority and issues internal producers with an immutable owner key, priority, TTL permission and foreground policy. A borrowed public authority cannot issue producers.
 
 Producer copies share the same grant and borrow the authority. Destroy them and join callers before composition destruction. These interfaces organize trusted native code and provide no process isolation.
 

@@ -1,7 +1,7 @@
 #include "implementation.hpp"
 
-#include "effects.hpp"
 #include "error_mapping.hpp"
+#include "service.hpp"
 
 #include <inputnext/device_identity.hpp>
 #include <inputnext/device_registry.hpp>

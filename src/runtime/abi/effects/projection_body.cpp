@@ -1,7 +1,7 @@
 #include "projection.hpp"
 
-#include "effects/effects.hpp"
-#include "output/pcm/body_pcm_internal.hpp"
+#include "effects/service.hpp"
+#include "output/pcm/body_internal.hpp"
 #include "projection_support.hpp"
 
 #include <input_next_effects.h>

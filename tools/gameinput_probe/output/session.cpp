@@ -1,10 +1,10 @@
 #include "gameinput_probe/output/session.hpp"
 
-#include "audio/audio_service.hpp"
 #include "audio/native_port.hpp"
+#include "audio/service.hpp"
 #include "gameinput/output/connections/manager.hpp"
 #include "gameinput/runtime/output_access.hpp"
-#include "output/composition/composition.hpp"
+#include "output/composition/authority_owner.hpp"
 #include "output/composition/internal_producer.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/device_metadata.hpp>

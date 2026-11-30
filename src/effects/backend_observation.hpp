@@ -1,7 +1,7 @@
 #pragma once
 
-#include "effects.hpp"
 #include "gameinput/output/connections/manager.hpp"
+#include "service.hpp"
 
 #include <inputnext/device_identity.hpp>
 #include <inputnext/output.hpp>

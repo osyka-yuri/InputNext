@@ -2,7 +2,7 @@
 
 #include "error_mapping.hpp"
 
-#include "effects/effects.hpp"
+#include "effects/service.hpp"
 #include "gameinput/output/connections/backend_selection.hpp"
 #include "gameinput/output/connections/manager.hpp"
 

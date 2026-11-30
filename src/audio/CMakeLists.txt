@@ -12,7 +12,7 @@ target_link_libraries(inputnext_audio_native PRIVATE ole32 uuid avrt)
 inputnext_configure_target(inputnext_audio_native)
 
 add_library(inputnext_audio STATIC
-    audio_service.cpp
+    service.cpp
     service/control.cpp
     service/startup.cpp
     service/handoff.cpp

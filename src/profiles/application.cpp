@@ -2,7 +2,7 @@
 
 #include "effects_profile.hpp"
 #include "output/composition/internal_producer.hpp"
-#include "output/policy/policy.hpp"
+#include "output/policy/arbitration.hpp"
 #include <inputnext/output.hpp>
 #include <inputnext/xinput.hpp>
 

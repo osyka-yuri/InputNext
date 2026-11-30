@@ -1,15 +1,15 @@
 #include "catalogue_test_support.hpp"
 
-#include "core/core.hpp"
-#include "cpp/integration/core/core_test_support.hpp"
+#include "core/service.hpp"
+#include "cpp/integration/core/test_support.hpp"
 #include "cpp/integration/dinput/input/support.hpp"
-#include "cpp/integration/gameinput/runtime/runtime_test_support.hpp"
+#include "cpp/integration/gameinput/runtime/test_support.hpp"
 #include "dinput/catalogue/discovery.hpp"
 #include "dinput/com/factory.hpp"
 #include "dinput/control_wait.hpp"
 #include "dinput/native_types.hpp"
 #include "dinput/profile.hpp"
-#include "gameinput/native/native_gameinput.hpp"
+#include "gameinput/native/port.hpp"
 
 #include <inputnext/device_metadata.hpp>
 

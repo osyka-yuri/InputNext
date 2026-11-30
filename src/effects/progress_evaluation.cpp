@@ -1,6 +1,6 @@
 #include "progress_evaluation.hpp"
 
-#include "effects/effects.hpp"
+#include "effects/service.hpp"
 #include "progress_support.hpp"
 
 #include "gameinput/output/connections/backend_selection.hpp"

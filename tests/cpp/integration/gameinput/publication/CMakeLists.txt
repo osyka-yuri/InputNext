@@ -1,5 +1,5 @@
 add_executable(inputnext_publication_integration_tests
-    publication_source_tests.cpp
+    source_tests.cpp
     publication_keyboard_tests.cpp
 )
 target_link_libraries(inputnext_publication_integration_tests PRIVATE inputnext_gameinput_core Catch2::Catch2WithMain)

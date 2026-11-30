@@ -1,7 +1,7 @@
 #pragma once
 
 #include "gameinput/core/keyboard_tracker.hpp"
-#include "gameinput/history/history_capture.hpp"
+#include "gameinput/history/capture.hpp"
 #include "gameinput/reading_parts.hpp"
 #include "input/keyboard_events.hpp"
 #include <inputnext/error.hpp>

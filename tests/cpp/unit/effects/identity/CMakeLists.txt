@@ -1,5 +1,5 @@
 add_executable(inputnext_effects_identity_tests
-    identity_tests.cpp
+    source_tests.cpp
     "${PROJECT_SOURCE_DIR}/src/effects/identity.cpp"
 )
 target_include_directories(inputnext_effects_identity_tests PRIVATE

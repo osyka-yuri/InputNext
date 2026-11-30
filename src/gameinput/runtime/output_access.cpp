@@ -1,8 +1,8 @@
 #include "output_access.hpp"
 
-#include "gameinput/native/native_gameinput.hpp"
-#include "gameinput/native/native_raw_output_report.hpp"
-#include "gameinput/native/native_rumble_endpoint.hpp"
+#include "gameinput/native/port.hpp"
+#include "gameinput/native/raw_output_report.hpp"
+#include "gameinput/native/rumble_endpoint.hpp"
 #include "gameinput/output/usb/dualsense_eligibility.hpp"
 #include "metadata/policy.hpp"
 #include "owner_identity.hpp"

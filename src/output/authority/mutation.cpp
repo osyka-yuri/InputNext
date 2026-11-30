@@ -1,6 +1,6 @@
 #include "state.hpp"
 
-#include "output/policy/policy.hpp"
+#include "output/policy/arbitration.hpp"
 #include <inputnext/output.hpp>
 #include <inputnext/output_authority.hpp>
 #include <inputnext/output_body.hpp>

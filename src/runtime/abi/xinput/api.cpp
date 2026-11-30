@@ -2,7 +2,7 @@
 
 #include "argument_policy.hpp"
 #include "runtime/abi/runtime_api_internal.hpp"
-#include "runtime/bootstrap/bootstrap_owner.hpp"
+#include "runtime/bootstrap/owner.hpp"
 #include "runtime/bootstrap/query_front.hpp"
 #include <inputnext/xinput.hpp>
 #include <inputnext/xinput_types.hpp>

@@ -1,8 +1,8 @@
-#include "core_test_support.hpp"
+#include "test_support.hpp"
 
-#include "core/core.hpp"
-#include "cpp/integration/gameinput/runtime/runtime_test_support.hpp"
-#include "gameinput/native/native_history.hpp"
+#include "core/service.hpp"
+#include "cpp/integration/gameinput/runtime/test_support.hpp"
+#include "gameinput/native/history.hpp"
 #include <inputnext/history.hpp>
 
 #include <catch2/catch_test_macros.hpp>

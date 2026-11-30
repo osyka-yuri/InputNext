@@ -1,6 +1,6 @@
-#include "core_test_support.hpp"
+#include "test_support.hpp"
 
-#include "core/core.hpp"
+#include "core/service.hpp"
 #include "service_test_access.hpp"
 #include <inputnext/history.hpp>
 #include <inputnext/source_lifetime.hpp>

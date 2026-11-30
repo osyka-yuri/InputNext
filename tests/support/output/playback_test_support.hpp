@@ -1,6 +1,6 @@
 #pragma once
 
-#include "output/playback/body_playback_bank.hpp"
+#include "output/playback/body_bank.hpp"
 
 #include <inputnext/device_identity.hpp>
 #include <inputnext/output.hpp>

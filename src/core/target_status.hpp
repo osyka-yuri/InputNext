@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core.hpp"
+#include "service.hpp"
 #include <inputnext/error.hpp>
 
 namespace inputnext::core::detail {

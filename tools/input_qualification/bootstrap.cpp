@@ -1,9 +1,9 @@
 #include "bootstrap.hpp"
 
 #include "gameinput/input_profile.hpp"
-#include "gameinput/native/gameinput_value_mapping.hpp"
-#include "gameinput/native/native_gameinput.hpp"
+#include "gameinput/native/port.hpp"
 #include "gameinput/native/touch_reading.hpp"
+#include "gameinput/native/value_mapping.hpp"
 #include "gameinput/native/windows_history_cursor.hpp"
 #include "gameinput_observation.hpp"
 #include "input/program.hpp"

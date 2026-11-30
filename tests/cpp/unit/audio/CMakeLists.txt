@@ -1,5 +1,5 @@
 add_executable(inputnext_audio_unit_tests
-    audio_service_policy_tests.cpp
+    service_policy_tests.cpp
     control_notification_tests.cpp
     native_types_tests.cpp
 )

@@ -8,7 +8,7 @@ file(MAKE_DIRECTORY "${generated}")
 include("${abi_support}/manifest.cmake")
 inputnext_generate_abi_expected_header("${generated}/abi_expected_exports.hpp")
 add_executable(inputnext_distribution_probe
-    distribution_probe.cpp
+    probe.cpp
     "${abi_support}/pe_exports.cpp"
     "${abi_support}/pe_export_policy.cpp"
 )

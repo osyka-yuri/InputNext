@@ -1,4 +1,4 @@
-add_library(inputnext_gameinput_rumble STATIC rumble_sink.cpp)
+add_library(inputnext_gameinput_rumble STATIC sink.cpp)
 target_include_directories(inputnext_gameinput_rumble
     PUBLIC "${PROJECT_SOURCE_DIR}/include"
     PRIVATE "${PROJECT_SOURCE_DIR}/src"

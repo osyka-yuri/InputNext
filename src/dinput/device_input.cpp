@@ -1,5 +1,5 @@
 #include "device_input.hpp"
-#include "core/core.hpp"
+#include "core/service.hpp"
 #include "device_info.hpp"
 #include "device_properties.hpp"
 #include "dinput/buffered/event_registration.hpp"

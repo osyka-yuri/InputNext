@@ -1,8 +1,8 @@
 #pragma once
 
-#include "gameinput/native/native_gameinput.hpp"
-#include "gameinput/native/native_raw_output_report.hpp"
-#include "gameinput/native/native_rumble_endpoint.hpp"
+#include "gameinput/native/port.hpp"
+#include "gameinput/native/raw_output_report.hpp"
+#include "gameinput/native/rumble_endpoint.hpp"
 #include "owner_identity.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/device_metadata.hpp>

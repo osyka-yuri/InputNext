@@ -1,4 +1,4 @@
-add_executable(inputnext_gameinput_clock_tests clock_mapping_tests.cpp)
+add_executable(inputnext_gameinput_clock_tests mapping_tests.cpp)
 target_link_libraries(inputnext_gameinput_clock_tests
     PRIVATE inputnext_gameinput_history_clock Catch2::Catch2WithMain
 )

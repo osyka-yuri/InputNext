@@ -1,8 +1,8 @@
-#include "cpp/integration/core/core_test_support.hpp"
+#include "cpp/integration/core/test_support.hpp"
 #include "cpp/integration/dinput/input/buffered_test_support.hpp"
 #include "cpp/integration/dinput/input/support.hpp"
-#include "cpp/integration/gameinput/runtime/runtime_test_support.hpp"
-#include "gameinput/native/native_gameinput.hpp"
+#include "cpp/integration/gameinput/runtime/test_support.hpp"
+#include "gameinput/native/port.hpp"
 #include <inputnext/focus.hpp>
 
 #include <catch2/catch_test_macros.hpp>

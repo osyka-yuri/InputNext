@@ -1,12 +1,12 @@
 #pragma once
 
-#include "cpp/integration/gameinput/runtime/runtime_rumble_test_support.hpp"
-#include "cpp/integration/gameinput/runtime/runtime_test_support.hpp"
-#include "gameinput/native/native_gameinput.hpp"
+#include "cpp/integration/gameinput/runtime/rumble_test_support.hpp"
+#include "cpp/integration/gameinput/runtime/test_support.hpp"
+#include "gameinput/native/port.hpp"
 #include "gameinput/output/connections/manager.hpp"
 #include "gameinput/runtime/output_access.hpp"
 #include "output/authority_fixture.hpp"
-#include "output/composition/composition.hpp"
+#include "output/composition/authority_owner.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/device_metadata.hpp>
 #include <inputnext/focus.hpp>

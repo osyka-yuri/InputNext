@@ -2,7 +2,7 @@
 
 #include "gameinput/core/publication_source.hpp"
 #include "gameinput/input_profile.hpp"
-#include "gameinput/native/native_gameinput.hpp"
+#include "gameinput/native/port.hpp"
 #include <inputnext/error.hpp>
 #include <inputnext/gameinput_runtime.hpp>
 #include <inputnext/source_lifetime.hpp>

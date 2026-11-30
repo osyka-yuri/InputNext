@@ -1,5 +1,5 @@
 add_executable(inputnext_core_api_tests
-    core_api_boundary_tests.cpp
+    boundary_tests.cpp
     ../bootstrap/runtime_api_test_composition.cpp
 )
 target_link_libraries(inputnext_core_api_tests PRIVATE

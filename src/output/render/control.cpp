@@ -1,7 +1,7 @@
 #include "control.hpp"
 #include "output/authority/admitted_body_render.hpp"
 #include "output/execution/engine.hpp"
-#include "output/executor/executor_state.hpp"
+#include "output/executor/state.hpp"
 
 #include <inputnext/output_body.hpp>
 #include <inputnext/output_execution.hpp>

@@ -1,7 +1,7 @@
 #include "projection.hpp"
 
-#include "effects/effects.hpp"
-#include "output/policy/policy.hpp"
+#include "effects/service.hpp"
+#include "output/policy/arbitration.hpp"
 #include "projection_support.hpp"
 
 #include <input_next_effects.h>

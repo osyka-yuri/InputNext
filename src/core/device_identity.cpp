@@ -1,6 +1,6 @@
 #include "device_identity.hpp"
 
-#include "core.hpp"
+#include "service.hpp"
 #include <inputnext/device_metadata.hpp>
 
 #include <windows.h>

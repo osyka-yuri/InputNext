@@ -1,8 +1,8 @@
-#include "core_state.hpp"
+#include "state.hpp"
 
-#include "core.hpp"
 #include "device_identity.hpp"
 #include "gameinput/output/usb/dualsense_eligibility.hpp"
+#include "service.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/device_metadata.hpp>
 #include <inputnext/gameinput_runtime.hpp>

@@ -1,8 +1,8 @@
 #include "state.hpp"
 
 #include "gameinput/core/publication_source.hpp"
-#include "gameinput/history/source_history_cursor.hpp"
-#include "gameinput/native/native_gameinput.hpp"
+#include "gameinput/history/source_cursor.hpp"
+#include "gameinput/native/port.hpp"
 #include "history/cursor.hpp"
 #include "history/reader_observation.hpp"
 #include <inputnext/device_identity.hpp>

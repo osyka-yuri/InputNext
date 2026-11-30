@@ -4,9 +4,9 @@
 #include "backend_selection.hpp"
 #include "failure.hpp"
 #include "gameinput/dualsense/usb_sink.hpp"
-#include "gameinput/native/native_gameinput.hpp"
+#include "gameinput/native/port.hpp"
 #include "gameinput/output/usb/qualification.hpp"
-#include "gameinput/rumble/rumble_sink.hpp"
+#include "gameinput/rumble/sink.hpp"
 #include "gameinput/runtime/output_access.hpp"
 #include "manager.hpp"
 #include <inputnext/device_identity.hpp>

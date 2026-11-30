@@ -16,7 +16,7 @@ catch_discover_tests(inputnext_gameinput_output_schedule_unit_tests
 )
 
 add_executable(inputnext_gameinput_output_qualification_unit_tests
-    usb_output_qualification_tests.cpp
+    usb_qualification_tests.cpp
     dualsense_usb_qualification_observation_tests.cpp
     "${PROJECT_SOURCE_DIR}/src/gameinput/output/usb/qualification.cpp"
 )

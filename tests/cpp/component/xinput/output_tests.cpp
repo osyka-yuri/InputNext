@@ -1,7 +1,7 @@
 #include "support/xinput/service_test_access.hpp"
 
 #include "focus/observer_test_access.hpp"
-#include "output/composition/composition.hpp"
+#include "output/composition/authority_owner.hpp"
 #include "output/composition/internal_producer.hpp"
 #include "output/xinput/rumble.hpp"
 #include "support/focus/controlled_source.hpp"

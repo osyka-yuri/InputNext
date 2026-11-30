@@ -4,12 +4,12 @@ add_executable(inputnext_runtime_session_tests
     keyboard_sendinput_qualification.cpp
     keyboard_transport_tests.cpp
     keyboard_wire_tests.cpp
-    native_session_tests.cpp
-    native_session_progress_tests.cpp
-    native_session_drain_tests.cpp
-    native_session_profile_tests.cpp
-    native_session_audio_tests.cpp
-    native_session_dinput_tests.cpp
+    native_tests.cpp
+    native_progress_tests.cpp
+    native_drain_tests.cpp
+    native_profile_tests.cpp
+    native_audio_tests.cpp
+    native_dinput_tests.cpp
 )
 target_link_libraries(inputnext_runtime_session_tests PRIVATE
     inputnext_runtime_session inputnext_gameinput_probe_support Catch2::Catch2WithMain

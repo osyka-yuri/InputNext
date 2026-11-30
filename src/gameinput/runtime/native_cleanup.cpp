@@ -1,6 +1,6 @@
 #include "state.hpp"
 
-#include "gameinput/native/native_gameinput.hpp"
+#include "gameinput/native/port.hpp"
 #include <inputnext/gameinput_runtime.hpp>
 #include <inputnext/input_binding.hpp>
 

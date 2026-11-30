@@ -1,6 +1,6 @@
 #include "windows_raw_output_report.hpp"
 
-#include "native_raw_output_report.hpp"
+#include "raw_output_report.hpp"
 #include <inputnext/output_execution.hpp>
 
 #include <expected>

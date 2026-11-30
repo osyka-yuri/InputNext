@@ -2,7 +2,7 @@
 
 #include "backend_observation.hpp"
 
-#include "effects/effects.hpp"
+#include "effects/service.hpp"
 #include "progress_evaluation.hpp"
 
 #include "gameinput/output/connections/manager.hpp"

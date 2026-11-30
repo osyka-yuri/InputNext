@@ -1,12 +1,12 @@
 #include "api.hpp"
 
-#include "core/core.hpp"
-#include "effects/effects.hpp"
+#include "core/service.hpp"
+#include "effects/service.hpp"
 #include "projection.hpp"
 #include "runtime/abi/runtime_api_internal.hpp"
 #include "runtime/abi/session_access.hpp"
 #include "runtime/bootstrap/query_front.hpp"
-#include "runtime/session/native_session.hpp"
+#include "runtime/session/native.hpp"
 #include <input_next_core.h>
 #include <inputnext/device_identity.hpp>
 #include <inputnext/gamepad_state.hpp>

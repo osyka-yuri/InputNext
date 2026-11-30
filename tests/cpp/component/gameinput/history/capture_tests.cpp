@@ -1,8 +1,8 @@
-#include "gameinput/history/history_capture.hpp"
+#include "gameinput/history/capture.hpp"
 
-#include "gameinput/history/history_capture_log.hpp"
+#include "gameinput/history/capture_log.hpp"
 #include "gameinput/reading_parts.hpp"
-#include "support/history/history_capture_test_access.hpp"
+#include "support/history/capture_test_access.hpp"
 #include <inputnext/gamepad_state.hpp>
 
 #include <catch2/catch_test_macros.hpp>

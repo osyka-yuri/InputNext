@@ -1,6 +1,6 @@
 #pragma once
 
-#include "gameinput/native/native_gameinput.hpp"
+#include "gameinput/native/port.hpp"
 #include "gameinput/runtime/output_access.hpp"
 #include <inputnext/native_output.hpp>
 

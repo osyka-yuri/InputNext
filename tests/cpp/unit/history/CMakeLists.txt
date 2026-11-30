@@ -1,4 +1,4 @@
-add_executable(inputnext_history_unit_tests history_ring_tests.cpp)
+add_executable(inputnext_history_unit_tests ring_tests.cpp)
 target_include_directories(inputnext_history_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/history")
 target_link_libraries(inputnext_history_unit_tests PRIVATE inputnext_history Catch2::Catch2WithMain)
 inputnext_configure_target(inputnext_history_unit_tests)

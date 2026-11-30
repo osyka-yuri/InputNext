@@ -14,11 +14,11 @@ catch_discover_tests(inputnext_audio_windows_tests
 )
 
 add_executable(inputnext_audio_service_tests
-    audio_service_tests.cpp
-    audio_service_submission_tests.cpp
-    audio_service_residency_tests.cpp
-    audio_service_qualification_tests.cpp
-    audio_service_followup_tests.cpp
+    service_tests.cpp
+    service_submission_tests.cpp
+    service_residency_tests.cpp
+    service_qualification_tests.cpp
+    service_followup_tests.cpp
 )
 target_include_directories(inputnext_audio_service_tests PRIVATE
     "${PROJECT_SOURCE_DIR}/src"

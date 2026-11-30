@@ -1,7 +1,7 @@
-#include "core_test_support.hpp"
+#include "test_support.hpp"
 
-#include "core/core.hpp"
-#include "cpp/integration/gameinput/runtime/runtime_metadata_test_support.hpp"
+#include "core/service.hpp"
+#include "cpp/integration/gameinput/runtime/metadata_test_support.hpp"
 #include "service_test_access.hpp"
 #include <inputnext/device_metadata.hpp>
 

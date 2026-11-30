@@ -1,8 +1,8 @@
 add_executable(inputnext_gameinput_history_tests
     capture_tests.cpp
-    source_history_store_tests.cpp
-    source_history_native_tests.cpp
-    source_history_fallback_tests.cpp
+    source_store_tests.cpp
+    source_native_tests.cpp
+    source_fallback_tests.cpp
 )
 target_include_directories(inputnext_gameinput_history_tests
     PRIVATE "${PROJECT_SOURCE_DIR}/src"

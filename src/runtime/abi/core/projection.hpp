@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/core.hpp"
+#include "core/service.hpp"
 #include <input_next_core.h>
 #include <inputnext/device_identity.hpp>
 #include <inputnext/history.hpp>

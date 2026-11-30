@@ -1,7 +1,7 @@
 #include "output/authority_fixture.hpp"
 
 #include "output/authority_test_access.hpp"
-#include "output/composition/composition.hpp"
+#include "output/composition/authority_owner.hpp"
 #include "output/xinput/rumble.hpp"
 #include <inputnext/focus.hpp>
 #include <inputnext/output.hpp>

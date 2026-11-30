@@ -4,7 +4,7 @@
 #include "gameinput_probe/output/hd_audio/evidence.hpp"
 #include "gameinput_probe/output/hd_audio/sequence.hpp"
 
-#include "audio/audio_service.hpp"
+#include "audio/service.hpp"
 
 #include <inputnext/device_identity.hpp>
 #include <inputnext/output.hpp>

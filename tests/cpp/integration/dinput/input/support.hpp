@@ -1,15 +1,15 @@
 #pragma once
 
-#include "core/core.hpp"
-#include "cpp/integration/core/core_test_support.hpp"
-#include "cpp/integration/gameinput/runtime/runtime_test_support.hpp"
+#include "core/service.hpp"
+#include "cpp/integration/core/test_support.hpp"
+#include "cpp/integration/gameinput/runtime/test_support.hpp"
 #include "dinput/com/device.hpp"
 #include "dinput/device_info.hpp"
 #include "dinput/input_access.hpp"
 #include "dinput/profile.hpp"
 #include "dinput/system_input.hpp"
 #include "focus/observer_test_access.hpp"
-#include "gameinput/native/native_gameinput.hpp"
+#include "gameinput/native/port.hpp"
 #include "support/focus/manual_clock.hpp"
 
 #include <Windows.h>

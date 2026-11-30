@@ -1,6 +1,6 @@
 #pragma once
 
-#include "output/pcm/body_pcm_internal.hpp"
+#include "output/pcm/body_internal.hpp"
 
 #include <inputnext/output_body_pcm.hpp>
 

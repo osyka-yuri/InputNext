@@ -1,7 +1,7 @@
 #include "usb_sink.hpp"
 
-#include "gameinput/native/native_gameinput.hpp"
-#include "gameinput/native/native_raw_output_report.hpp"
+#include "gameinput/native/port.hpp"
+#include "gameinput/native/raw_output_report.hpp"
 #include "gameinput/runtime/output_access.hpp"
 #include "usb_report.hpp"
 #include <inputnext/native_output.hpp>

@@ -7,8 +7,8 @@
 #include <inputnext/output_body_playback.hpp>
 
 #include "authority_helpers.hpp"
+#include "output/policy/arbitration.hpp"
 #include "output/policy/body.hpp"
-#include "output/policy/policy.hpp"
 #include "pcm_collection.hpp"
 
 #include <algorithm>

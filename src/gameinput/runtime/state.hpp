@@ -2,7 +2,7 @@
 
 #include "gameinput/core/keyboard_tracker.hpp"
 #include "gameinput/input_profile.hpp"
-#include "gameinput/native/native_gameinput.hpp"
+#include "gameinput/native/port.hpp"
 #include "gameinput/reading_parts.hpp"
 #include "history/cursor.hpp"
 #include "history/store.hpp"

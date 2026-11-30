@@ -1,7 +1,7 @@
 #pragma once
 
-#include "core/core.hpp"
-#include "core/core_state.hpp"
+#include "core/service.hpp"
+#include "core/state.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/focus.hpp>
 #include <inputnext/history.hpp>

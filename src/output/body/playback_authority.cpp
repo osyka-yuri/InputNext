@@ -1,11 +1,11 @@
 #include "output/authority/state.hpp"
 
 #include "authority_helpers.hpp"
+#include "output/policy/arbitration.hpp"
 #include "output/policy/body.hpp"
-#include "output/policy/policy.hpp"
 #include "pcm_collection.hpp"
 
-#include "output/playback/body_playback_bank.hpp"
+#include "output/playback/body_bank.hpp"
 #include <inputnext/output.hpp>
 #include <inputnext/output_authority.hpp>
 #include <inputnext/output_body.hpp>

@@ -1,7 +1,7 @@
-#include "core_state.hpp"
+#include "state.hpp"
 
-#include "core.hpp"
 #include "history_status.hpp"
+#include "service.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/focus.hpp>
 #include <inputnext/history.hpp>

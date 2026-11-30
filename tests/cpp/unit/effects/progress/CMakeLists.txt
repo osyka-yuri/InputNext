@@ -1,4 +1,4 @@
-add_executable(inputnext_effects_progress_tests progress_support_tests.cpp)
+add_executable(inputnext_effects_progress_tests support_tests.cpp)
 target_include_directories(inputnext_effects_progress_tests PRIVATE
     "${PROJECT_SOURCE_DIR}/include"
     "${PROJECT_SOURCE_DIR}/src"

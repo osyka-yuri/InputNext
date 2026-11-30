@@ -1,9 +1,9 @@
-#include "bootstrap_owner.hpp"
+#include "owner.hpp"
 
 #include "query_front.hpp"
 #include "runtime/abi/runtime_api_internal.hpp"
 #include "runtime/abi/xinput/api.hpp"
-#include "runtime/session/native_session.hpp"
+#include "runtime/session/native.hpp"
 #include <inputnext/focus.hpp>
 
 #include <atomic>

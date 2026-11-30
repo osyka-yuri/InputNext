@@ -4,9 +4,9 @@
 #include "error_mapping.hpp"
 #include "identity.hpp"
 
-#include "audio/audio_service.hpp"
-#include "core/core.hpp"
-#include "effects/effects.hpp"
+#include "audio/service.hpp"
+#include "core/service.hpp"
+#include "effects/service.hpp"
 #include "gameinput/output/connections/backend_selection.hpp"
 #include "gameinput/output/connections/manager.hpp"
 #include "gameinput/runtime/output_access.hpp"

@@ -1,9 +1,9 @@
 #pragma once
 
 #include "internal_grant.hpp"
-#include "output/playback/body_playback_bank.hpp"
+#include "output/playback/body_bank.hpp"
+#include "output/policy/arbitration.hpp"
 #include "output/policy/body.hpp"
-#include "output/policy/policy.hpp"
 #include "output/xinput/rumble.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/device_registry.hpp>

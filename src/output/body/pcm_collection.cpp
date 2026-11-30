@@ -1,6 +1,6 @@
 #include "output/authority/state.hpp"
 
-#include "output/playback/body_playback_bank.hpp"
+#include "output/playback/body_bank.hpp"
 #include <inputnext/output_authority.hpp>
 #include <inputnext/output_body_pcm.hpp>
 #include <inputnext/output_body_playback.hpp>

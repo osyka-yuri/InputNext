@@ -1,10 +1,10 @@
 #include "api.hpp"
 
 #include "api_support.hpp"
-#include "effects/effects.hpp"
+#include "effects/service.hpp"
 #include "projection.hpp"
 #include "runtime/abi/session_access.hpp"
-#include "runtime/session/native_session.hpp"
+#include "runtime/session/native.hpp"
 
 #include <input_next_core.h>
 #include <input_next_effects.h>

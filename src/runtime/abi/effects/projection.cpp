@@ -1,7 +1,7 @@
 #include "projection.hpp"
 
-#include "core/core.hpp"
-#include "effects/effects.hpp"
+#include "core/service.hpp"
+#include "effects/service.hpp"
 #include "projection_support.hpp"
 #include "runtime/abi/core/projection.hpp"
 

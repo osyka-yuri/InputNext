@@ -1,6 +1,6 @@
 #pragma once
 
-#include "output/composition/composition.hpp"
+#include "output/composition/authority_owner.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/device_registry.hpp>
 #include <inputnext/focus.hpp>

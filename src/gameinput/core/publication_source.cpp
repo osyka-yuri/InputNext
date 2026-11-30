@@ -1,7 +1,7 @@
 #include "publication_source.hpp"
 
 #include "gameinput/core/keyboard_tracker.hpp"
-#include "gameinput/history/history_capture.hpp"
+#include "gameinput/history/capture.hpp"
 #include "gameinput/input_profile.hpp"
 #include "gameinput/reading_parts.hpp"
 #include "input/keyboard_events.hpp"

@@ -1,10 +1,10 @@
-#include "cpp/integration/core/core_test_support.hpp"
+#include "cpp/integration/core/test_support.hpp"
 #include "cpp/integration/dinput/input/buffered_test_support.hpp"
 #include "cpp/integration/dinput/input/support.hpp"
 #include "dinput/input_access.hpp"
 #include "dinput/profile.hpp"
 #include "dinput/system_input.hpp"
-#include "gameinput/native/native_history.hpp"
+#include "gameinput/native/history.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 

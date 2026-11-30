@@ -1,4 +1,4 @@
-#include "publication_source_test_support.hpp"
+#include "source_test_support.hpp"
 
 #include "gameinput/core/keyboard_tracker.hpp"
 #include "gameinput/core/publication_source.hpp"

@@ -1,7 +1,7 @@
 #include "execution.hpp"
 
 #include "admitted_body_render.hpp"
-#include "output/playback/body_playback_bank.hpp"
+#include "output/playback/body_bank.hpp"
 #include "output/policy/body.hpp"
 #include "output/projection/represented.hpp"
 #include "state.hpp"

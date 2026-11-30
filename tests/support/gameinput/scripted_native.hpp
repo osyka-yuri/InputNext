@@ -1,10 +1,10 @@
 #pragma once
 
-#include "gameinput/history/source_history_cursor.hpp"
+#include "gameinput/history/source_cursor.hpp"
 #include "gameinput/input_profile.hpp"
-#include "gameinput/native/native_gameinput.hpp"
-#include "gameinput/native/native_history.hpp"
-#include "gameinput/native/native_rumble_endpoint.hpp"
+#include "gameinput/native/history.hpp"
+#include "gameinput/native/port.hpp"
+#include "gameinput/native/rumble_endpoint.hpp"
 #include "gameinput/reading_parts.hpp"
 #include "input/touch_resolver.hpp"
 

@@ -1,4 +1,4 @@
-#include "output/composition/composition.hpp"
+#include "output/composition/authority_owner.hpp"
 
 #include "focus/observer_test_access.hpp"
 #include "output/composition/internal_producer.hpp"

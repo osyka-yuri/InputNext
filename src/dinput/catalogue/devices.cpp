@@ -1,6 +1,6 @@
 #include "devices.hpp"
 
-#include "core/core.hpp"
+#include "core/service.hpp"
 #include "dinput/control_wait.hpp"
 #include "dinput/device_info.hpp"
 #include "dinput/input_access.hpp"

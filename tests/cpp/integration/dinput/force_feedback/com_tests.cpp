@@ -1,6 +1,6 @@
 #include "cpp/integration/dinput/input/exclusive_native_test_support.hpp"
 #include "cpp/integration/dinput/input/support.hpp"
-#include "cpp/integration/gameinput/runtime/runtime_test_support.hpp"
+#include "cpp/integration/gameinput/runtime/test_support.hpp"
 #include "dinput/com/device.hpp"
 #include "dinput/device_info.hpp"
 #include "dinput/force_feedback/service.hpp"
@@ -8,7 +8,7 @@
 #include "dinput/property_abi.h"
 #include "dinput/system_input.hpp"
 #include "output/authority_test_access.hpp"
-#include "output/composition/composition.hpp"
+#include "output/composition/authority_owner.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 

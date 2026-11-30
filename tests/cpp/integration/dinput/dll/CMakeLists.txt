@@ -5,7 +5,7 @@ inputnext_generate_abi_expected_header(
     "${abi_expected_directory}/abi_expected_exports.hpp")
 
 add_executable(inputnext_dinput_dll_tests
-    dll_tests.cpp
+    facade_tests.cpp
     "${PROJECT_SOURCE_DIR}/tests/support/abi/pe_exports.cpp"
     "${PROJECT_SOURCE_DIR}/tests/support/abi/pe_export_policy.cpp"
 )

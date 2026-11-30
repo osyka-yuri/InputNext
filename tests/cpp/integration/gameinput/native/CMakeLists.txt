@@ -1,4 +1,4 @@
-add_executable(inputnext_gameinput_native_worker native_worker.cpp)
+add_executable(inputnext_gameinput_native_worker worker.cpp)
 target_link_libraries(inputnext_gameinput_native_worker PRIVATE inputnext_gameinput_native)
 target_include_directories(inputnext_gameinput_native_worker PRIVATE "${PROJECT_SOURCE_DIR}/src")
 inputnext_configure_target(inputnext_gameinput_native_worker)

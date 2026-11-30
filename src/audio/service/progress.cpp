@@ -1,6 +1,6 @@
 #include "detail.hpp"
 
-#include "audio/audio_service.hpp"
+#include "audio/service.hpp"
 
 #include <inputnext/device_metadata.hpp>
 

@@ -1,7 +1,7 @@
 #include "connection_test_support.hpp"
 
-#include "cpp/integration/gameinput/runtime/runtime_test_support.hpp"
-#include "gameinput/native/native_gameinput.hpp"
+#include "cpp/integration/gameinput/runtime/test_support.hpp"
+#include "gameinput/native/port.hpp"
 #include "gameinput/output/connections/manager.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/gameinput_runtime.hpp>

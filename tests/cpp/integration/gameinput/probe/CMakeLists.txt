@@ -1,8 +1,8 @@
-add_executable(inputnext_gameinput_probe_child_fixture probe_child_fixture.cpp)
+add_executable(inputnext_gameinput_probe_child_fixture child_fixture.cpp)
 inputnext_configure_target(inputnext_gameinput_probe_child_fixture)
 
 add_executable(inputnext_gameinput_probe_tests
-    probe_tests.cpp
+    supervisor_tests.cpp
     manual_window_tests.cpp
     "${PROJECT_SOURCE_DIR}/tools/gameinput_probe/manual/window.cpp"
 )

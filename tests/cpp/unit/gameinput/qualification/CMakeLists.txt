@@ -1,5 +1,5 @@
 add_executable(inputnext_gameinput_input_qualification_tests
-    qualification_tests.cpp
+    touchpad_tests.cpp
     usb_touch_report_tests.cpp
     "${PROJECT_SOURCE_DIR}/tools/input_qualification/usb_touch_report.cpp"
 )

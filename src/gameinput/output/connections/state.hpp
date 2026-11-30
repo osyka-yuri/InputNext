@@ -1,7 +1,7 @@
 #pragma once
 
 #include "backend_selection.hpp"
-#include "gameinput/native/native_gameinput.hpp"
+#include "gameinput/native/port.hpp"
 #include "gameinput/output/usb/qualification.hpp"
 #include "gameinput/runtime/output_access.hpp"
 #include "manager.hpp"

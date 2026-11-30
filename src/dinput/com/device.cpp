@@ -1,6 +1,6 @@
 #include "device.hpp"
 
-#include "core/core.hpp"
+#include "core/service.hpp"
 #include "dinput/device_info.hpp"
 #include "dinput/device_input.hpp"
 #include "dinput/exclusive/ownership.hpp"

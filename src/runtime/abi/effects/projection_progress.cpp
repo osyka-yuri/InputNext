@@ -1,6 +1,6 @@
 #include "projection.hpp"
 
-#include "effects/effects.hpp"
+#include "effects/service.hpp"
 #include "runtime/abi/core/projection.hpp"
 
 #include <input_next_core.h>

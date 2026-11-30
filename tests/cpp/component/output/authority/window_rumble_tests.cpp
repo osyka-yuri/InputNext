@@ -1,7 +1,7 @@
 #include "output/authority/execution.hpp"
 #include "output/authority_fixture.hpp"
 #include "output/authority_test_access.hpp"
-#include "output/composition/composition.hpp"
+#include "output/composition/authority_owner.hpp"
 #include "output/composition/internal_producer.hpp"
 #include "output/composition/window_acquisition.hpp"
 #include "output/projection/represented.hpp"

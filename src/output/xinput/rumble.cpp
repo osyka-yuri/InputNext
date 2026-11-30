@@ -1,8 +1,8 @@
 #include "rumble.hpp"
 
 #include "output/authority/state.hpp"
-#include "output/composition/composition.hpp"
-#include "output/policy/policy.hpp"
+#include "output/composition/authority_owner.hpp"
+#include "output/policy/arbitration.hpp"
 #include <inputnext/error.hpp>
 #include <inputnext/output.hpp>
 #include <inputnext/output_authority.hpp>

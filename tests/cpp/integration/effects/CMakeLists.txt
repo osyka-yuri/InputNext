@@ -1,8 +1,8 @@
 add_executable(inputnext_effects_integration_tests
-    effects_service_tests.cpp
-    effects_progress_tests.cpp
-    effects_progress_correlation_tests.cpp
-    effects_lifecycle_tests.cpp
+    service_tests.cpp
+    progress_tests.cpp
+    progress_correlation_tests.cpp
+    lifecycle_tests.cpp
 )
 target_link_libraries(inputnext_effects_integration_tests PRIVATE
     inputnext_effects

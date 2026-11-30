@@ -1,6 +1,6 @@
 #include "connection_test_support.hpp"
 
-#include "gameinput/native/native_gameinput.hpp"
+#include "gameinput/native/port.hpp"
 #include "gameinput/output/connections/backend_selection.hpp"
 #include "gameinput/output/connections/manager.hpp"
 #include <inputnext/device_identity.hpp>

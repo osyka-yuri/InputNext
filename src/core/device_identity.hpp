@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core.hpp"
+#include "service.hpp"
 #include <inputnext/device_metadata.hpp>
 
 #include <array>

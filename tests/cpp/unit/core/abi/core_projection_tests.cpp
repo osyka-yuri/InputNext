@@ -1,6 +1,6 @@
 #include "runtime/abi/core/projection.hpp"
 
-#include "core/core.hpp"
+#include "core/service.hpp"
 #include <input_next_core.h>
 #include <inputnext/device_metadata.hpp>
 #include <inputnext/history.hpp>

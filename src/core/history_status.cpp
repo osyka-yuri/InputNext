@@ -1,6 +1,6 @@
 #include "history_status.hpp"
 
-#include "core.hpp"
+#include "service.hpp"
 #include <inputnext/history.hpp>
 
 namespace inputnext::core::detail {

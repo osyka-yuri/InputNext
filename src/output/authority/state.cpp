@@ -1,7 +1,7 @@
 #include "state.hpp"
 
+#include "output/policy/arbitration.hpp"
 #include "output/policy/body.hpp"
-#include "output/policy/policy.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/device_registry.hpp>
 #include <inputnext/focus.hpp>

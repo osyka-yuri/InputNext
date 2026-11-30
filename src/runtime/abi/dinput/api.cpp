@@ -6,8 +6,8 @@
 #include "runtime/abi/runtime_api_internal.hpp"
 #include "runtime/abi/session_access.hpp"
 #include "runtime/bootstrap/query_front.hpp"
+#include "runtime/session/native.hpp"
 #include "runtime/session/native_paths.hpp"
-#include "runtime/session/native_session.hpp"
 
 #include <cstdint>
 #include <memory>

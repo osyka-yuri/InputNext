@@ -1,7 +1,7 @@
 add_executable(inputnext_history_component_tests
-    history_store_capacity_tests.cpp
-    history_store_concurrency_tests.cpp
-    history_store_read_tests.cpp
+    store_capacity_tests.cpp
+    store_concurrency_tests.cpp
+    store_read_tests.cpp
 )
 target_include_directories(inputnext_history_component_tests PRIVATE
     "${PROJECT_SOURCE_DIR}/src/history"

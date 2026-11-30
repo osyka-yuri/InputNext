@@ -4,7 +4,7 @@
 #include "error_mapping.hpp"
 #include "identity.hpp"
 
-#include "effects/effects.hpp"
+#include "effects/service.hpp"
 
 #include "gameinput/output/connections/manager.hpp"
 #include <inputnext/device_identity.hpp>

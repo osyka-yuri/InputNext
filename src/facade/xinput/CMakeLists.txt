@@ -1,7 +1,7 @@
 function(inputnext_add_xinput_facade target output_name definition flavor)
     add_library(${target} SHARED
         runtime_resolver.cpp
-        xinput_exports.cpp
+        exports.cpp
         "${definition}"
     )
     target_include_directories(${target} PRIVATE

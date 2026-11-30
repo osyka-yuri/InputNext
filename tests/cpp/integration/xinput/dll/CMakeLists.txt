@@ -92,7 +92,7 @@ target_compile_definitions(inputnext_xinput_dll_probe PRIVATE
     INPUTNEXT_TEST_ASAN_IMPORTS=$<STREQUAL:${INPUTNEXT_NATIVE_PROFILE},Address>)
 target_link_libraries(inputnext_xinput_dll_probe PRIVATE inputnext_core_sdk dbghelp)
 
-add_executable(inputnext_xinput_import_probe probe/import_probe.cpp)
+add_executable(inputnext_xinput_import_probe probe/import.cpp)
 target_link_libraries(inputnext_xinput_import_probe PRIVATE xinput)
 add_dependencies(inputnext_xinput_import_probe inputnext_xinput14)
 target_include_directories(inputnext_xinput_import_probe PRIVATE
@@ -119,7 +119,7 @@ add_custom_command(OUTPUT "${import13_library}"
     DEPENDS "${import13_definition}"
     VERBATIM
 )
-add_executable(inputnext_xinput13_import_probe probe/import_probe.cpp "${import13_library}")
+add_executable(inputnext_xinput13_import_probe probe/import.cpp "${import13_library}")
 target_link_libraries(inputnext_xinput13_import_probe PRIVATE "${import13_library}")
 target_compile_definitions(inputnext_xinput13_import_probe PRIVATE INPUTNEXT_XINPUT_IMPORT13=1)
 target_include_directories(inputnext_xinput13_import_probe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -164,9 +164,9 @@ add_dependencies(inputnext_xinput_manual_native_stage
     inputnext_xinput_bundle inputnext_xinput_import_probe)
 
 add_executable(inputnext_xinput_dll_tests
-    dll_export_tests.cpp
-    dll_tests.cpp
-    dll_test_support.cpp
+    export_tests.cpp
+    loading_tests.cpp
+    test_support.cpp
     native_prerequisite_tests.cpp
     "${PROJECT_SOURCE_DIR}/tests/support/abi/pe_exports.cpp"
     "${PROJECT_SOURCE_DIR}/tests/support/abi/pe_export_policy.cpp"

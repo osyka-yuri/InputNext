@@ -1,7 +1,7 @@
 #include "dinput/force_feedback/contribution.hpp"
 
 #include "dinput/native_types.hpp"
-#include "output/composition/composition.hpp"
+#include "output/composition/authority_owner.hpp"
 #include "output/composition/internal_producer.hpp"
 #include "output/composition/window_acquisition.hpp"
 #include <inputnext/output.hpp>

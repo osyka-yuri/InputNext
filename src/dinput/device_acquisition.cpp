@@ -1,5 +1,5 @@
 #include "control_wait.hpp"
-#include "core/core.hpp"
+#include "core/service.hpp"
 #include "device_input.hpp"
 #include "dinput/buffered/service.hpp"
 #include "dinput/buffered/subscription.hpp"

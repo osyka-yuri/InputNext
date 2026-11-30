@@ -1,6 +1,6 @@
 #pragma once
 
-#include "gameinput/native/native_gameinput.hpp"
+#include "gameinput/native/port.hpp"
 #include "input/keyboard_events.hpp"
 #include "input/program.hpp"
 #include "metadata/provider.hpp"

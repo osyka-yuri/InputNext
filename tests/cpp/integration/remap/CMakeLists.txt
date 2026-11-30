@@ -1,4 +1,4 @@
-add_executable(inputnext_remap_integration_tests remap_tests.cpp provider_switch_tests.cpp)
+add_executable(inputnext_remap_integration_tests projection_tests.cpp provider_switch_tests.cpp)
 target_link_libraries(inputnext_remap_integration_tests PRIVATE
     inputnext_gameinput_core inputnext_gameinput_history inputnext_history inputnext_xinput
     Catch2::Catch2WithMain

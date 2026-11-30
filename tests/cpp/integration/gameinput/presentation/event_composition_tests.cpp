@@ -1,8 +1,8 @@
-#include "cpp/integration/gameinput/runtime/runtime_test_support.hpp"
+#include "cpp/integration/gameinput/runtime/test_support.hpp"
 
-#include "cpp/integration/gameinput/runtime/runtime_history_test_support.hpp"
-#include "gameinput/native/native_gameinput.hpp"
-#include "gameinput/native/native_history.hpp"
+#include "cpp/integration/gameinput/runtime/history_test_support.hpp"
+#include "gameinput/native/history.hpp"
+#include "gameinput/native/port.hpp"
 #include "gameinput/reading_parts.hpp"
 #include "support/focus/controlled_source.hpp"
 #include <inputnext/device_identity.hpp>

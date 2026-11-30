@@ -1,6 +1,6 @@
 #include "state.hpp"
 
-#include "output/policy/policy.hpp"
+#include "output/policy/arbitration.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/focus.hpp>
 #include <inputnext/output.hpp>

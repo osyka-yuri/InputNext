@@ -6,7 +6,7 @@ endif()
 
 add_library(inputnext_dinput8 SHARED
     runtime_resolver.cpp
-    dinput_exports.cpp
+    exports.cpp
     "${inputnext_dinput_definition}"
 )
 target_include_directories(inputnext_dinput8 PRIVATE

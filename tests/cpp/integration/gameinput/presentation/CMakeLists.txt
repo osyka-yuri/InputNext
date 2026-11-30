@@ -1,5 +1,5 @@
 add_executable(inputnext_gameinput_xinput_tests
-    presentation_tests.cpp
+    assignment_tests.cpp
     event_composition_tests.cpp
     "${PROJECT_SOURCE_DIR}/tools/gameinput_probe/input/xinput/event_observer.cpp"
     "${PROJECT_SOURCE_DIR}/tools/gameinput_probe/input/xinput/event_report.cpp"

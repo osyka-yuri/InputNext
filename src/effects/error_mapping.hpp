@@ -1,7 +1,7 @@
 #pragma once
 
-#include "core/core.hpp"
-#include "effects.hpp"
+#include "core/service.hpp"
+#include "service.hpp"
 
 #include <inputnext/device_metadata.hpp>
 #include <inputnext/gameinput_runtime.hpp>

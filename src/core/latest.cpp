@@ -1,6 +1,6 @@
-#include "core_state.hpp"
+#include "state.hpp"
 
-#include "core.hpp"
+#include "service.hpp"
 #include "target_status.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/input_binding.hpp>

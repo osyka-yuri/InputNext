@@ -1,6 +1,6 @@
 #include "target_status.hpp"
 
-#include "core.hpp"
+#include "service.hpp"
 #include <inputnext/error.hpp>
 
 namespace inputnext::core::detail {

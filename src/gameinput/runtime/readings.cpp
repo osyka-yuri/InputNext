@@ -2,9 +2,9 @@
 
 #include "gameinput/core/keyboard_tracker.hpp"
 #include "gameinput/core/publication_source.hpp"
-#include "gameinput/history/history_capture.hpp"
+#include "gameinput/history/capture.hpp"
 #include "gameinput/input_profile.hpp"
-#include "gameinput/native/native_gameinput.hpp"
+#include "gameinput/native/port.hpp"
 #include "gameinput/reading_parts.hpp"
 #include <inputnext/gameinput_runtime.hpp>
 

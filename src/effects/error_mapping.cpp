@@ -1,7 +1,7 @@
 #include "error_mapping.hpp"
 
-#include "core/core.hpp"
-#include "effects/effects.hpp"
+#include "core/service.hpp"
+#include "effects/service.hpp"
 
 #include <inputnext/device_metadata.hpp>
 #include <inputnext/gameinput_runtime.hpp>

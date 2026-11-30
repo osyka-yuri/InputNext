@@ -1,6 +1,6 @@
 #pragma once
 
-#include "native_raw_output_report.hpp"
+#include "raw_output_report.hpp"
 #include <inputnext/output_execution.hpp>
 
 #include <cstddef>
