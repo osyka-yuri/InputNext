@@ -13,7 +13,7 @@ clap = { version = "4.6.9", features = ["derive", "env"] }
 dunce = "1.0.5"
 flate2 = "1.1.11"
 lzma-rust2 = "0.25.0"
-process-wrap = { version = "10.0.1", default-features = false, features = ["std", "job-object", "process-group"] }
+process-wrap = { version = "11.0.0", default-features = false, features = ["std", "job-object", "process-group"] }
 regex = "1.13.2"
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
