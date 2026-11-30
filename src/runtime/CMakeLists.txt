@@ -1,10 +1,10 @@
 add_library(inputnext_runtime_session STATIC
-    keyboard/bootstrap.cpp
-    keyboard/bridge.cpp
-    keyboard/frame_queue.cpp
-    keyboard/pipe_io.cpp
-    keyboard/transport.cpp
-    keyboard/wire.cpp
+    system_input/bootstrap.cpp
+    system_input/bridge.cpp
+    system_input/frame_queue.cpp
+    system_input/pipe_io.cpp
+    system_input/transport.cpp
+    system_input/wire.cpp
     session/native_session.cpp
     session/native_session_prepare.cpp
     session/native_session_maintenance.cpp

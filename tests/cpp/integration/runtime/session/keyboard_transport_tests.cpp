@@ -1,5 +1,5 @@
-#include "runtime/keyboard/pipe_io.hpp"
-#include "runtime/keyboard/wire.hpp"
+#include "runtime/system_input/pipe_io.hpp"
+#include "runtime/system_input/wire.hpp"
 
 #include <Windows.h>
 #include <catch2/catch_test_macros.hpp>

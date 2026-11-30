@@ -4,7 +4,7 @@
 #include "effects/effects.hpp"
 #include "native_session.hpp"
 #include "native_session_dependencies.hpp"
-#include "runtime/keyboard/bridge.hpp"
+#include "runtime/system_input/bridge.hpp"
 #include <inputnext/gameinput_runtime.hpp>
 
 #include <atomic>

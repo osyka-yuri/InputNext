@@ -20,7 +20,7 @@
 #include "output/composition/composition.hpp"
 #include "output/render/control.hpp"
 #include "profiles/application.hpp"
-#include "runtime/keyboard/bridge.hpp"
+#include "runtime/system_input/bridge.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/focus.hpp>
 #include <inputnext/gameinput_runtime.hpp>

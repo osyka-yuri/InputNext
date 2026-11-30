@@ -1,5 +1,5 @@
 #include "input/keyboard_key.hpp"
-#include "runtime/keyboard/wire.hpp"
+#include "runtime/system_input/wire.hpp"
 
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>

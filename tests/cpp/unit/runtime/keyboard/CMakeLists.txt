@@ -1,6 +1,6 @@
 add_executable(inputnext_keyboard_frame_queue_unit_tests
     frame_queue_tests.cpp
-    "${PROJECT_SOURCE_DIR}/src/runtime/keyboard/frame_queue.cpp"
+    "${PROJECT_SOURCE_DIR}/src/runtime/system_input/frame_queue.cpp"
 )
 target_link_libraries(inputnext_keyboard_frame_queue_unit_tests PRIVATE Catch2::Catch2WithMain)
 target_include_directories(inputnext_keyboard_frame_queue_unit_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
