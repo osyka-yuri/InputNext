@@ -27,7 +27,10 @@ target_include_directories(inputnext_gameinput_capture PRIVATE
 target_link_libraries(inputnext_gameinput_capture PUBLIC inputnext_input)
 inputnext_configure_target(inputnext_gameinput_capture)
 
-add_library(inputnext_gameinput_history STATIC history/source_cursor.cpp)
+add_library(inputnext_gameinput_history STATIC
+    history/source_cursor.cpp
+    history/source_cursor_start.cpp
+)
 target_include_directories(inputnext_gameinput_history PRIVATE
     "${PROJECT_SOURCE_DIR}/src"
 )
@@ -38,6 +41,7 @@ inputnext_configure_target(inputnext_gameinput_history)
 
 add_library(inputnext_gameinput_core STATIC
     core/publication_source.cpp
+    core/publication_source_system_input.cpp
     core/keyboard_tracker.cpp
 )
 target_include_directories(inputnext_gameinput_core PRIVATE

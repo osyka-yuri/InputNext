@@ -41,6 +41,17 @@ private:
         std::uint32_t code{};
     };
 
+    static constexpr auto guide_mask = static_cast<button_mask>(gamepad_button::guide);
+
+    [[nodiscard]] static constexpr gamepad_state without_guide(gamepad_state state) noexcept {
+        state.buttons &= ~guide_mask;
+        return state;
+    }
+
+    [[nodiscard]] static constexpr bool guide_pressed(const gamepad_state& state) noexcept {
+        return (state.buttons & guide_mask) != 0U;
+    }
+
     [[nodiscard]] native_result<std::unique_ptr<native_history_cursor>>
     create_native_cursor() noexcept;
     [[nodiscard]] history_result<history_detail::cursor_seed>
