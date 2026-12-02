@@ -1,5 +1,6 @@
 add_executable(inputnext_input_unit_tests
     gamepad_state_tests.cpp
+    pointer_tracker_tests.cpp
     program_tests.cpp
     touch_resolver_tests.cpp
 )
