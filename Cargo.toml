@@ -1,5 +1,5 @@
 [workspace]
-members = ["tools/ci", "crates/inputnext-keyboard"]
+members = ["tools/ci", "crates/inputnext-keyboard", "crates/inputnext-delivery"]
 resolver = "3"
 
 [workspace.package]

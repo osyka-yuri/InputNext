@@ -456,6 +456,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "inputnext-delivery"
+version = "0.1.0"
+
+[[package]]
 name = "inputnext-keyboard"
 version = "0.1.0"
 dependencies = [
