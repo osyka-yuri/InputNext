@@ -458,6 +458,9 @@ dependencies = [
 [[package]]
 name = "inputnext-delivery"
 version = "0.1.0"
+dependencies = [
+ "windows-sys",
+]
 
 [[package]]
 name = "inputnext-keyboard"
