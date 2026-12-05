@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.0]
+
+### Added
+
+- Map controller buttons, triggers, and supported DualSense touchpad clicks to mouse buttons or wheel steps in per-game profiles.
+- Enable one-finger cursor control, two-finger scrolling, and tap-to-drag on supported USB DualSense controllers. Bind swipes and one- or two-finger taps to keys, mouse buttons, or wheel steps.
+
+### Changed
+
+- `inputnext-delivery.exe` replaces `inputnext-keyboard.exe`. Install it and `inputnext_runtime.dll` from the same archive beside the game's executable.
+- Update the bundled Microsoft GameInput runtime to 4.1.315.
+
 ## [1.3.0]
 
 ### Added
