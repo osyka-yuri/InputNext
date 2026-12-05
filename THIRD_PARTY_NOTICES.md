@@ -21,15 +21,15 @@ The archive URL and SHA-256 are pinned in `cmake/Toml.cmake`.
 
 ## Microsoft GameInput
 
-- Version: 4.1.314
-- Source: https://www.nuget.org/packages/Microsoft.GameInput/4.1.314
+- Version: 4.1.315
+- Source: https://www.nuget.org/packages/Microsoft.GameInput/4.1.315
 - Use: native API headers and the architecture-matched app-local runtime and Raw Input proxy.
 
 The headers use the [MIT License](licenses/third-party/MIT-GameInput.txt). The runtime binaries retain the [Microsoft license terms](licenses/third-party/Microsoft-GameInput.txt) and [third-party notices](licenses/third-party/NOTICE-GameInput.txt) supplied with the package. The package URL and SHA-256 are pinned in `cmake/GameInput.cmake`.
 
 ## Rust for Windows
 
-- Packages: `windows-sys` 0.61.2 and `windows-link` 0.2.1
+- Packages: `windows-sys` 0.101.0 and `windows-link` 0.101.0
 - Source: https://github.com/microsoft/windows-rs
 - License: [MIT License](licenses/third-party/MIT-windows-rs.txt)
 - Use: Windows API bindings and imports in the system input companion.

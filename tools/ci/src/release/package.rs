@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use regex::Regex;
+use serde::Deserialize;
 use serde_json::Value;
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
@@ -84,6 +85,23 @@ pub(super) struct SourcePins {
     pub windows_link: DependencyPin,
 }
 
+#[derive(Debug, Deserialize)]
+struct CargoLock {
+    #[serde(rename = "package")]
+    packages: Vec<LockedPackage>,
+}
+
+#[derive(Debug, Deserialize)]
+struct LockedPackage {
+    name: String,
+    version: String,
+    source: Option<String>,
+    checksum: Option<String>,
+    replace: Option<String>,
+    #[serde(default)]
+    dependencies: Vec<String>,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum EntryKind {
     Directory,
@@ -96,6 +114,7 @@ pub(super) fn source_pins(root: &Path) -> Result<SourcePins> {
         read_source_text(&root.join("cmake/GameInput.cmake"), "GameInput CMake pin")?;
     let toml_cmake = read_source_text(&root.join("cmake/Toml.cmake"), "toml++ CMake pin")?;
     let cargo_lock = read_source_text(&root.join("Cargo.lock"), "Cargo dependency lock")?;
+    let (windows_sys, windows_link) = companion_dependency_pins(&cargo_lock)?;
 
     let gameinput_version = match_one(
         r#"(?m)^[ \t]*set\([ \t]*INPUTNEXT_GAMEINPUT_VERSION[ \t]+"([0-9]+\.[0-9]+\.[0-9]+)"[ \t]*\)[ \t]*$"#,
@@ -158,38 +177,95 @@ pub(super) fn source_pins(root: &Path) -> Result<SourcePins> {
             version: toml_version,
             source_sha256: toml_hash,
         },
-        windows_sys: locked_registry_pin(&cargo_lock, "windows-sys")?,
-        windows_link: locked_registry_pin(&cargo_lock, "windows-link")?,
+        windows_sys,
+        windows_link,
     })
 }
 
-fn locked_registry_pin(lock: &str, name: &str) -> Result<DependencyPin> {
-    let pattern = format!(
-        concat!(
-            r#"(?m)^\[\[package\]\]\r?\nname = "{}"\r?\n"#,
-            r#"version = "([0-9]+\.[0-9]+\.[0-9]+)"\r?\n"#,
-            r#"source = "registry\+https://github\.com/rust-lang/crates\.io-index"\r?\n"#,
-            r#"checksum = "([0-9a-f]{{64}})"\r?$"#,
-        ),
-        regex::escape(name)
-    );
-    let pattern = Regex::new(&pattern)?;
-    let mut pins = pattern.captures_iter(lock);
-    let pin = pins
+fn companion_dependency_pins(lock: &str) -> Result<(DependencyPin, DependencyPin)> {
+    let lock: CargoLock = toml::from_str(lock).context("invalid Cargo dependency lock")?;
+    let mut companions = lock
+        .packages
+        .iter()
+        .filter(|package| package.name == "inputnext-delivery" && package.source.is_none());
+    let companion = companions
         .next()
-        .with_context(|| format!("Cargo.lock does not pin a crates.io version of {name}"))?;
+        .context("Cargo.lock is missing inputnext-delivery")?;
     ensure!(
-        pins.next().is_none(),
-        "Cargo.lock contains multiple versions of {name}"
+        companions.next().is_none() && companion.replace.is_none(),
+        "Cargo.lock does not identify one local inputnext-delivery package"
     );
-    let version = pin[1].to_owned();
-    validate_stable_version(&version, name)?;
+    let windows_sys = locked_dependency(&lock, companion, "windows-sys")?;
+    let windows_link = locked_dependency(&lock, windows_sys, "windows-link")?;
+    Ok((registry_pin(windows_sys)?, registry_pin(windows_link)?))
+}
+
+fn locked_dependency<'a>(
+    lock: &'a CargoLock,
+    owner: &LockedPackage,
+    name: &str,
+) -> Result<&'a LockedPackage> {
+    let mut references = owner.dependencies.iter().filter(|reference| {
+        reference.as_str() == name
+            || reference
+                .strip_prefix(name)
+                .is_some_and(|rest| rest.starts_with(' '))
+    });
+    let reference = references.next().with_context(|| {
+        format!(
+            "Cargo.lock is missing the {name} dependency of {}",
+            owner.name
+        )
+    })?;
+    ensure!(
+        references.next().is_none(),
+        "Cargo.lock has multiple {name} dependencies for {}",
+        owner.name
+    );
+
+    // Cargo omits a version or source from dependency references when the package is unique.
+    let mut matching = lock.packages.iter().filter(|package| {
+        package.name == name
+            && (reference == name
+                || reference == &format!("{name} {}", package.version)
+                || package.source.as_ref().is_some_and(|source| {
+                    reference == &format!("{name} {} ({source})", package.version)
+                }))
+    });
+    let package = matching
+        .next()
+        .with_context(|| format!("Cargo.lock does not pin {reference} for {}", owner.name))?;
+    ensure!(
+        matching.next().is_none() && package.replace.is_none(),
+        "Cargo.lock has an ambiguous or replaced {reference} package for {}",
+        owner.name
+    );
+    Ok(package)
+}
+
+fn registry_pin(package: &LockedPackage) -> Result<DependencyPin> {
+    let LockedPackage {
+        name,
+        version,
+        source,
+        checksum,
+        ..
+    } = package;
+    ensure!(
+        source.as_deref() == Some("registry+https://github.com/rust-lang/crates.io-index"),
+        "Cargo.lock does not pin {name} to crates.io"
+    );
+    let source_sha256 = checksum
+        .as_ref()
+        .filter(|hash| is_lower_hex_64(hash))
+        .with_context(|| format!("Cargo.lock is missing the crates.io checksum for {name}"))?;
+    validate_stable_version(version, name)?;
     Ok(DependencyPin {
-        name: name.to_owned(),
+        name: name.clone(),
+        version: version.clone(),
         purl: format!("pkg:cargo/{name}@{version}"),
         download_location: format!("https://static.crates.io/crates/{name}/{name}-{version}.crate"),
-        source_sha256: pin[2].to_owned(),
-        version,
+        source_sha256: source_sha256.clone(),
     })
 }
 
@@ -656,7 +732,74 @@ pub(super) fn hex_encode(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::validate_entry_name;
+    use anyhow::Result;
+
+    use super::{companion_dependency_pins, validate_entry_name};
+
+    const COMPANION_LOCK: &str = r#"
+version = 4
+
+[[package]]
+name = "inputnext-delivery"
+version = "0.1.0"
+dependencies = ["windows-sys 1.0.0"]
+
+[[package]]
+name = "windows-sys"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+dependencies = ["windows-link 2.0.0"]
+
+[[package]]
+name = "windows-sys"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+dependencies = ["windows-link 1.1.0"]
+
+[[package]]
+name = "windows-link"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+
+[[package]]
+name = "windows-link"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+"#;
+
+    #[test]
+    fn follows_the_companion_dependency_edges_when_the_workspace_pins_other_versions() -> Result<()>
+    {
+        let (windows_sys, windows_link) = companion_dependency_pins(COMPANION_LOCK)?;
+        assert_eq!(windows_sys.purl, "pkg:cargo/windows-sys@1.0.0");
+        assert_eq!(windows_sys.source_sha256, "b".repeat(64));
+        assert_eq!(windows_link.purl, "pkg:cargo/windows-link@1.1.0");
+        assert_eq!(windows_link.source_sha256, "d".repeat(64));
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_ambiguous_or_unpinned_companion_dependencies() {
+        for (original, invalid) in [
+            ("windows-sys 1.0.0", "windows-sys"),
+            ("windows-link 1.1.0", "windows-link"),
+            ("windows-link 1.1.0", "windows-link 3.0.0"),
+            (
+                "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                "missing",
+            ),
+        ] {
+            let lock = COMPANION_LOCK.replace(original, invalid);
+            assert!(
+                companion_dependency_pins(&lock).is_err(),
+                "accepted {invalid}"
+            );
+        }
+    }
 
     #[test]
     fn rejects_unsafe_archive_paths_and_accepts_relative_files() {

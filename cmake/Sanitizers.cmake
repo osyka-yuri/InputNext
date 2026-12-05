@@ -8,7 +8,7 @@ function(inputnext_verify_ubsan_runtime_file directory name expected_sha256)
     file(SHA256 "${runtime_file}" actual_sha256)
     if(NOT actual_sha256 STREQUAL expected_sha256)
         message(FATAL_ERROR
-            "The Undefined profile requires the pinned LLVM 23.1.6 runtime '${name}'. "
+            "The Undefined profile requires the pinned LLVM 23.1.7 runtime '${name}'. "
             "Review the runtime pin and exact DLL export manifest before changing toolchains."
         )
     endif()
@@ -65,8 +65,8 @@ function(inputnext_validate_sanitizer_configuration)
     if(NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
         message(FATAL_ERROR "The Undefined profile requires an x64 clang-cl target.")
     endif()
-    if(NOT CMAKE_CXX_COMPILER_VERSION VERSION_EQUAL "23.1.6")
-        message(FATAL_ERROR "The Undefined profile requires clang-cl 23.1.6 and its pinned runtime.")
+    if(NOT CMAKE_CXX_COMPILER_VERSION VERSION_EQUAL "23.1.7")
+        message(FATAL_ERROR "The Undefined profile requires clang-cl 23.1.7 and its pinned runtime.")
     endif()
 
     set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded PARENT_SCOPE)
@@ -87,11 +87,11 @@ function(inputnext_validate_sanitizer_configuration)
 
     inputnext_verify_ubsan_runtime_file("${runtime_directory}"
         clang_rt.ubsan_standalone-x86_64.lib
-        12e173db280545ae42ebc0598324fee895c6ad9de41d03d8b1ed3c20e455ecb2
+        df473cf1f72acc45b3231b106950cb13d0e271acfd7dd45223dbb221f1b03010
     )
     inputnext_verify_ubsan_runtime_file("${runtime_directory}"
         clang_rt.ubsan_standalone_cxx-x86_64.lib
-        4540ef99c75f61646a18797621d7c5e3dd6cebed316b9dcae6fda40728c94100
+        0fd72622bd3c5f990c7af17f49660bef10159b4f9898fe02f14581f867ea1979
     )
 
     include(CheckCXXSourceCompiles)
