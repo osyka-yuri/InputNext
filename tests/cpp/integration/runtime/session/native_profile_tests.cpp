@@ -195,6 +195,26 @@ remap = [{ from = "face_bottom", to = { key = "f5" } }]
     CHECK(wait_until([&fixture] { return fixture.presents_buttons(XINPUT_GAMEPAD_Y); }));
 }
 
+TEST_CASE("runtime.session.mouse_only_profile_preserves_system_route_consumption",
+    "[integration][runtime][session][profiles][mouse]") {
+    const auto parsed = profiles::parse_profile(R"toml(
+[input]
+remap = [{ from = "face_bottom", to = { mouse_button = "left" } }]
+)toml");
+    REQUIRE(parsed.has_value());
+    REQUIRE(parsed->diagnostics.empty());
+    REQUIRE(parsed->settings.input.has_system_routes());
+    REQUIRE(parsed->settings.input.system_actions().size() == 1U);
+    constexpr input::system_action mouse{.kind = input::system_action_kind::mouse, .value = 1U};
+    CHECK(parsed->settings.input.system_actions().front() == mouse);
+
+    profile_session fixture{parsed->settings,
+        static_cast<button_mask>(gamepad_button::south) |
+            static_cast<button_mask>(gamepad_button::north)};
+    REQUIRE(fixture.start());
+    CHECK(wait_until([&fixture] { return fixture.presents_buttons(XINPUT_GAMEPAD_Y); }));
+}
+
 TEST_CASE("runtime.session.profile_file_child", "[.owned-child]") {
     const auto settings = load_process_profile();
     REQUIRE(settings.effects.left_trigger.has_value());

@@ -7,11 +7,13 @@
 #include "located_diagnostic.hpp"
 #include "profiles/parser.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 #include <string>
 #include <string_view>
@@ -27,6 +29,43 @@ using input::remappable_buttons;
 using input::route;
 using input::source;
 using input::target_kind;
+
+[[nodiscard]] std::optional<input::mouse_button> parse_mouse_button(
+    const std::string_view name) noexcept {
+    if (name == "left") {
+        return input::mouse_button::left;
+    }
+    if (name == "right") {
+        return input::mouse_button::right;
+    }
+    if (name == "middle") {
+        return input::mouse_button::middle;
+    }
+    if (name == "x1") {
+        return input::mouse_button::x1;
+    }
+    if (name == "x2") {
+        return input::mouse_button::x2;
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] std::optional<input::wheel_direction> parse_wheel_direction(
+    const std::string_view name) noexcept {
+    if (name == "up") {
+        return input::wheel_direction::up;
+    }
+    if (name == "down") {
+        return input::wheel_direction::down;
+    }
+    if (name == "left") {
+        return input::wheel_direction::left;
+    }
+    if (name == "right") {
+        return input::wheel_direction::right;
+    }
+    return std::nullopt;
+}
 
 using seen_sources = std::array<bool, static_cast<std::size_t>(source::count)>;
 
@@ -70,6 +109,52 @@ using seen_sources = std::array<bool, static_cast<std::size_t>(source::count)>;
     return value;
 }
 
+struct touchpad_options final {
+    bool enabled{};
+    bool tap_drag{};
+};
+
+[[nodiscard]] std::optional<touchpad_options> parse_touchpad_options(const toml::node& node,
+    const std::string_view name,
+    std::vector<diagnostic>& diagnostics) {
+    const std::string section = "input." + std::string(name);
+    const auto* const table = node.as_table();
+    if (table == nullptr) {
+        diagnostics.push_back(located_diagnostic(node, section + " must be a TOML table"));
+        return std::nullopt;
+    }
+    touchpad_options options{};
+    bool has_enabled = false;
+    bool valid = true;
+    for (const auto& [key, node_value] : *table) {
+        const auto field = key.str();
+        if (field != "enabled" && (field != "tap_drag" || name != "touchpad_cursor")) {
+            diagnostics.push_back(located_diagnostic(node_value,
+                "Unknown " + section + " field: '" + std::string(field) + "'"));
+            valid = false;
+            continue;
+        }
+        has_enabled |= field == "enabled";
+        const auto value = node_value.value_exact<bool>();
+        if (!value.has_value()) {
+            diagnostics.push_back(located_diagnostic(node_value,
+                section + "." + std::string(field) + " must be a TOML boolean"));
+            valid = false;
+            continue;
+        }
+        if (field == "enabled") {
+            options.enabled = *value;
+        } else {
+            options.tap_drag = *value;
+        }
+    }
+    if (!has_enabled) {
+        diagnostics.push_back(located_diagnostic(node, section + " requires the 'enabled' field"));
+        return std::nullopt;
+    }
+    return valid ? std::optional{options} : std::nullopt;
+}
+
 struct rule_fields final {
     const toml::node* from{};
     const toml::node* to{};
@@ -97,35 +182,57 @@ struct rule_fields final {
     return valid ? std::optional{fields} : std::nullopt;
 }
 
+[[nodiscard]] std::optional<route> parse_system_target(const toml::table& table,
+    std::vector<diagnostic>& diagnostics) {
+    constexpr auto invalid_destination =
+        "System input destination must contain exactly one 'key', 'mouse_button', "
+        "or 'mouse_wheel' field";
+    if (table.size() != 1U) {
+        diagnostics.push_back(located_diagnostic(table, invalid_destination));
+        return std::nullopt;
+    }
+    // The table iterator owns the entry proxy.
+    const auto entry = table.begin();
+    const auto& [field, node] = *entry;
+    const auto kind = field.str();
+    if (kind != "key" && kind != "mouse_button" && kind != "mouse_wheel") {
+        diagnostics.push_back(located_diagnostic(table, invalid_destination));
+        return std::nullopt;
+    }
+    const auto name = node.value_exact<std::string>();
+    if (!name.has_value()) {
+        diagnostics.push_back(located_diagnostic(node,
+            "System input field '" + std::string(kind) + "' must be a TOML string"));
+        return std::nullopt;
+    }
+    if (kind == "key") {
+        if (const auto key = input::parse_keyboard_key(*name); key.has_value()) {
+            return route{.kind = target_kind::keyboard, .key = *key};
+        }
+    } else if (kind == "mouse_button") {
+        if (const auto button = parse_mouse_button(*name); button.has_value()) {
+            return route{.kind = target_kind::mouse, .mouse = *button};
+        }
+    } else {
+        if (const auto direction = parse_wheel_direction(*name); direction.has_value()) {
+            return route{.kind = target_kind::wheel, .wheel = *direction};
+        }
+    }
+    diagnostics.push_back(located_diagnostic(node,
+        "Unknown or unsupported '" + std::string(kind) + "' destination '" + *name + "'"));
+    return std::nullopt;
+}
+
 [[nodiscard]] std::optional<route> parse_target_node(const toml::node& node,
     const control_layout& layout,
     std::vector<diagnostic>& diagnostics) {
     if (const auto* table = node.as_table(); table != nullptr) {
-        if (table->size() != 1U || table->begin()->first.str() != "key") {
-            diagnostics.push_back(located_diagnostic(node,
-                "Keyboard destination must be a table with exactly one 'key' field"));
-            return std::nullopt;
-        }
-        const auto& key_node = table->begin()->second;
-        const auto key_name = key_node.value_exact<std::string>();
-        if (!key_name.has_value()) {
-            diagnostics.push_back(
-                located_diagnostic(key_node, "Keyboard key must be a TOML string"));
-            return std::nullopt;
-        }
-        const auto key = input::parse_keyboard_key(*key_name);
-        if (!key.has_value()) {
-            diagnostics.push_back(located_diagnostic(key_node,
-                "Unknown or unsupported keyboard key: '" + *key_name + "'"));
-            return std::nullopt;
-        }
-        return route{.kind = target_kind::keyboard, .key = *key};
+        return parse_system_target(*table, diagnostics);
     }
-
     const auto target_name = node.value_exact<std::string>();
     if (!target_name.has_value()) {
-        diagnostics.push_back(
-            located_diagnostic(node, "Input remap destination must be a TOML string"));
+        diagnostics.push_back(located_diagnostic(node,
+            "Input remap destination must be a TOML string or system-input table"));
         return std::nullopt;
     }
     auto target = parse_target_name(*target_name, layout);
@@ -136,28 +243,44 @@ struct rule_fields final {
     return target;
 }
 
+[[nodiscard]] std::optional<std::vector<route>> parse_targets(const toml::node& node,
+    const control_layout& layout,
+    std::vector<diagnostic>& diagnostics) {
+    auto target = parse_target_node(node, layout, diagnostics);
+    if (!target.has_value()) {
+        return std::nullopt;
+    }
+    return std::vector<route>{*target};
+}
+
 [[nodiscard]] bool apply_threshold(const toml::node* threshold_node,
     const source input_source,
-    route& target,
+    const std::span<route> targets,
     std::vector<diagnostic>& diagnostics) {
     if (threshold_node == nullptr) {
         return true;
     }
-    if (!is_trigger_source(input_source) ||
-        (target.kind != target_kind::button && target.kind != target_kind::keyboard)) {
+    const bool has_threshold_eligible_target =
+        std::ranges::any_of(targets, [](const route& target) {
+            return target.kind == target_kind::button || input::is_system_target(target.kind);
+        });
+    if (!is_trigger_source(input_source) || !has_threshold_eligible_target) {
         diagnostics.push_back(located_diagnostic(*threshold_node,
-            "Threshold is allowed only for an analog trigger mapped to a button or keyboard key"));
+            "Threshold is allowed only for an analog trigger mapped to a gamepad button or system "
+            "input"));
         return false;
     }
     const auto threshold = parse_threshold(*threshold_node, diagnostics);
     if (!threshold.has_value()) {
         return false;
     }
-    target.threshold = *threshold;
+    for (auto& target : targets) {
+        target.threshold = *threshold;
+    }
     return true;
 }
 
-[[nodiscard]] std::optional<route> parse_route(const rule_fields& fields,
+[[nodiscard]] std::optional<std::vector<route>> parse_routes(const rule_fields& fields,
     const source input_source,
     const control_layout& layout,
     const toml::node& context,
@@ -166,14 +289,22 @@ struct rule_fields final {
         diagnostics.push_back(located_diagnostic(context, "Input remap rule requires 'to'"));
         return std::nullopt;
     }
-    auto target = parse_target_node(*fields.to, layout, diagnostics);
-    if (!target.has_value()) {
+    auto targets = parse_targets(*fields.to, layout, diagnostics);
+    if (!targets.has_value()) {
         return std::nullopt;
     }
-    if (!apply_threshold(fields.threshold, input_source, *target, diagnostics)) {
+    if (input::is_gesture_source(input_source) &&
+        std::ranges::any_of(*targets, [](const route& target) {
+            return target.kind != target_kind::disabled && !input::is_system_target(target.kind);
+        })) {
+        diagnostics.push_back(located_diagnostic(*fields.to,
+            "A touchpad gesture must map to a key, mouse button, mouse wheel, or disabled"));
         return std::nullopt;
     }
-    return target;
+    if (!apply_threshold(fields.threshold, input_source, *targets, diagnostics)) {
+        return std::nullopt;
+    }
+    return targets;
 }
 
 [[nodiscard]] bool register_source(const source input_source,
@@ -184,7 +315,7 @@ struct rule_fields final {
     const auto index = static_cast<std::size_t>(input_source);
     if (seen[index]) {
         diagnostics.push_back(located_diagnostic(location,
-            "Duplicate physical input source: '" + std::string(name) + "'"));
+            "Duplicate input remap source: '" + std::string(name) + "'"));
         return false;
     }
     seen[index] = true;
@@ -211,6 +342,11 @@ void parse_rule(const toml::node& node,
         diagnostics.push_back(located_diagnostic(node, "Input remap rule requires 'from'"));
         return;
     }
+    if (fields->from->is_array()) {
+        diagnostics.push_back(
+            located_diagnostic(*fields->from, "Input remap source must be a TOML string"));
+        return;
+    }
     const auto source_name = fields->from->value_exact<std::string>();
     if (!source_name.has_value()) {
         diagnostics.push_back(
@@ -226,8 +362,8 @@ void parse_rule(const toml::node& node,
     if (!register_source(*input_source, *source_name, *fields->from, seen, diagnostics)) {
         return;
     }
-    const auto target = parse_route(*fields, *input_source, layout, node, diagnostics);
-    if (target.has_value() && !builder.set(*input_source, *target)) {
+    const auto targets = parse_routes(*fields, *input_source, layout, node, diagnostics);
+    if (targets.has_value() && !builder.set(*input_source, *targets)) {
         diagnostics.push_back(located_diagnostic(node, "Invalid input remap assignment"));
     }
 }
@@ -273,12 +409,18 @@ program parse_input(const toml::node& source_node, std::vector<diagnostic>& diag
 
     const control_layout* layout = &universal_layout;
     const toml::node* remap_node = nullptr;
+    const toml::node* touchpad_cursor_node = nullptr;
+    const toml::node* touchpad_scroll_node = nullptr;
     for (const auto& [key, value] : *table) {
         const std::string_view name = key.str();
         if (name == "layout") {
             layout = parse_layout(value, diagnostics);
         } else if (name == "remap") {
             remap_node = &value;
+        } else if (name == "touchpad_cursor") {
+            touchpad_cursor_node = &value;
+        } else if (name == "touchpad_scroll") {
+            touchpad_scroll_node = &value;
         } else {
             diagnostics.push_back(
                 located_diagnostic(value, "Unknown input field: '" + std::string(name) + "'"));
@@ -287,13 +429,35 @@ program parse_input(const toml::node& source_node, std::vector<diagnostic>& diag
 
     program_builder builder{program::defaults()};
     seen_sources seen{};
+    bool tap_drag{};
+    if (touchpad_cursor_node != nullptr) {
+        const auto options =
+            parse_touchpad_options(*touchpad_cursor_node, "touchpad_cursor", diagnostics);
+        if (options.has_value()) {
+            builder.set_touchpad_cursor_enabled(options->enabled);
+            builder.set_tap_drag_enabled(options->tap_drag);
+            tap_drag = options->tap_drag;
+        }
+    }
+    if (touchpad_scroll_node != nullptr) {
+        const auto options =
+            parse_touchpad_options(*touchpad_scroll_node, "touchpad_scroll", diagnostics);
+        if (options.has_value()) {
+            builder.set_touchpad_scroll_enabled(options->enabled);
+        }
+    }
     if (remap_node != nullptr && layout != nullptr) {
         parse_rules(*remap_node, *layout, builder, seen, diagnostics);
     }
 
     const auto compiled = builder.build();
-    if (!compiled.has_value()) {
-        diagnostics.push_back(located_diagnostic(source_node, "Invalid input remap program"));
+    if (!compiled.has_value() && diagnostics.size() == initial_diagnostics) {
+        if (tap_drag && touchpad_cursor_node != nullptr) {
+            diagnostics.push_back(located_diagnostic(*touchpad_cursor_node,
+                "tap_drag requires an enabled cursor and a tap mapped to the left mouse button"));
+        } else {
+            diagnostics.push_back(located_diagnostic(source_node, "Invalid input remap program"));
+        }
     }
     if (diagnostics.size() != initial_diagnostics || !compiled.has_value()) {
         return program::defaults();

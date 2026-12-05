@@ -28,7 +28,7 @@ Install InputNext separately for each Windows game that uses XInput or the suppo
 
 Place `inputnext.toml` beside the game EXE to customize controls or trigger effects. The included [example profile](../examples/inputnext.toml) enables two trigger effects. Without a file, InputNext uses the default assignments, including touchpad clicks on supported controllers. See [per-game profiles](profiles.md) for the format and controller support.
 
-For keyboard bindings, copy `inputnext-delivery.exe` from the same package beside `inputnext_runtime.dll`. [Keyboard bindings](profiles.md#keyboard-targets)
+For keyboard or mouse bindings, cursor control, or touchpad gestures, copy `inputnext-delivery.exe` beside `inputnext_runtime.dll`. Use both files from the same archive when installing or updating. [Keyboard, mouse and touchpad setup](profiles.md#keyboard-and-mouse-input)
 
 ## Uninstall
 

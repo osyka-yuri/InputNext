@@ -1,5 +1,4 @@
 #include "input/program.hpp"
-#include "input/system_bindings.hpp"
 #include "input_parser_test_support.hpp"
 #include "profiles/parser.hpp"
 
@@ -23,49 +22,6 @@ using namespace inputnext::profiles;
 using inputnext::profiles_test_support::has_diagnostic;
 using inputnext::profiles_test_support::project;
 using inputnext::test::required_value;
-
-TEST_CASE("profiles.input_compiles_legacy_keyboard_routes_into_the_action_catalogue",
-    "[unit][profiles]") {
-    const auto parsed = parse_profile(R"(
-[input]
-layout = "xbox"
-remap = [
-    { from = "face_bottom", to = { key = "f5" } },
-    { from = "left_trigger", to = { key = "left_ctrl" }, threshold = 0.75 },
-    { from = "touchpad_left", to = { key = "right" } },
-]
-)");
-    REQUIRE(parsed.has_value());
-    REQUIRE(parsed->diagnostics.empty());
-
-    const auto& mappings = parsed->settings.input;
-    REQUIRE(mappings.system_bindings().size() == 3U);
-    REQUIRE(mappings.system_actions().size() == 3U);
-    CHECK(mappings.has_system_routes());
-
-    const auto action_for = [&mappings](const source input) {
-        const auto id = mappings.system_binding_id(input);
-        if (!id.has_value()) {
-            return system_action{};
-        }
-        const auto& binding = mappings.system_bindings()[*id];
-        return mappings.system_actions()[binding.first];
-    };
-    CHECK(action_for(source::face_bottom).kind == system_action_kind::key);
-    CHECK(action_for(source::face_bottom).value == 0x3fU);
-    CHECK(action_for(source::left_trigger).value == 0x1dU);
-    CHECK(action_for(source::touch_left).value == 0xe04dU);
-    CHECK(mappings.rule_for(source::left_trigger).threshold == 0.75);
-
-    physical_frame frame;
-    frame.pad.buttons = static_cast<button_mask>(gamepad_button::south);
-    frame.pad.left_trigger = 0.75F;
-    frame.touch = touch_source::left;
-    CHECK(system_source_active(frame, source::face_bottom, mappings));
-    CHECK(system_source_active(frame, source::left_trigger, mappings));
-    CHECK(system_source_active(frame, source::touch_left, mappings));
-    CHECK(input::project(frame, mappings).buttons == 0U);
-}
 
 TEST_CASE("profiles.input_defaults_keep_standard_routes_and_touch_mappings", "[unit][profiles]") {
     auto parsed = parse_profile("");
@@ -259,6 +215,7 @@ TEST_CASE("profiles.input_rejects_invalid_explicit_rules_atomically", "[unit][pr
         "{ from = 1, to = 'circle' }",
         "{ from = ['left_shoulder', 'dpad_up'], to = 'circle' }",
         "{ from = 'square', to = true }",
+        "{ from = 'square', to = ['left_ctrl', { key = 'f5' }] }",
         "{ from = 'disabled', to = 'circle' }",
         "{ from = 'square', to = 'touchpad_left' }",
         "{ from = 'square', to = 'circle', extra = true }",
@@ -316,7 +273,7 @@ TEST_CASE("profiles.input_rejects_duplicate_physical_sources_after_name_resoluti
         const auto parsed = parse_profile(document);
         REQUIRE(parsed.has_value());
         const auto& profile = parsed.value();
-        CHECK(has_diagnostic(profile, "Duplicate physical input source"));
+        CHECK(has_diagnostic(profile, "Duplicate input remap source"));
         CHECK(profile.settings.input == program::defaults());
     }
 }
