@@ -10,7 +10,7 @@
 #include <filesystem>
 #include <span>
 
-namespace inputnext::keyboard::detail {
+namespace inputnext::system_input::detail {
 
 struct transport_failure final {
     std::uint32_t reason{};
@@ -27,7 +27,7 @@ public:
     ~transport() noexcept;
 
     [[nodiscard]] static bool launch_and_connect(const std::filesystem::path& executable,
-        const wire::message& hello,
+        const wire::handshake& hello,
         HANDLE cancellation,
         transport& output,
         transport_failure& failure) noexcept;
@@ -55,4 +55,4 @@ private:
     pipe_operation writer_;
 };
 
-} // namespace inputnext::keyboard::detail
+} // namespace inputnext::system_input::detail

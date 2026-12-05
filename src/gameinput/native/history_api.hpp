@@ -45,6 +45,13 @@ public:
     [[nodiscard]] virtual native_history_read next_pad(native_device_handle device,
         void* reference) noexcept = 0;
 
+    [[nodiscard]] virtual native_history_read previous_pad(native_device_handle device,
+        void* reference) noexcept {
+        static_cast<void>(device);
+        static_cast<void>(reference);
+        return native_history_read{.kind = native_history_read_kind::failure};
+    }
+
     // Composite methods are opt-in and fail closed by default. Implementations must return a
     // complete gamepad/click observation from one exact reading; they must not join adjacent
     // readings or infer unchanged state from missing values.

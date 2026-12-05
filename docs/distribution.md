@@ -13,7 +13,7 @@ Use `windows-x86-production` from an x86 Developer shell for 32-bit games. Each 
 - `InputNext-<version>-windows-<architecture>-symbols.zip`: matching PDBs for the five InputNext DLLs.
 - `InputNext-<version>-windows-<architecture>-SHA256SUMS.txt`: SHA-256 of both archives.
 
-The runtime archive places the deployment binaries in `bin/`, including `dinput8.dll` and the architecture-matched `inputnext-keyboard.exe`. Tests, diagnostics, private C++ headers and build tools are excluded. [Game installation](installation.md)
+The runtime archive places the deployment binaries in `bin/`, including `dinput8.dll` and the architecture-matched `inputnext-delivery.exe`. Tests, diagnostics, private C++ headers and build tools are excluded. [Game installation](installation.md)
 
 Every archive includes build metadata and a manifest of file hashes. Hashes detect changed or missing contents; they do not authenticate the publisher. Metadata records the compiler, architecture and dependency versions. Git fields describe the source tree at packaging time, not binary provenance. Build before packaging and keep sources unchanged during both operations. Runtime and symbol archives must come from the same build.
 

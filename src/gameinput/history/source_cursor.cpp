@@ -11,24 +11,14 @@
 #include <inputnext/history.hpp>
 
 #include <algorithm>
-#include <chrono>
 #include <cstdint>
 #include <limits>
-#include <memory>
-#include <new>
 #include <optional>
-#include <utility>
 
 namespace inputnext::gameinput_detail {
 namespace {
 
 using history_detail::cursor_step_kind;
-
-constexpr auto native_retry_delay = std::chrono::seconds{1};
-
-[[nodiscard]] std::uint64_t max_qpc(std::uint64_t left, std::uint64_t right) noexcept {
-    return (std::max)(left, right);
-}
 
 [[nodiscard]] bool guide_precedes_step(const capture_record& guide,
     const native_history_step& native_step) noexcept {
@@ -61,12 +51,15 @@ history_detail::cursor_step source_history_cursor::next(history_time now) noexce
     }
     capture_snapshot snapshot{};
     const auto context = read_capture_context(snapshot);
-    if (context != capture_context_status::current) {
-        return make_step(context == capture_context_status::closed
-                             ? cursor_step_kind::disconnected
-                             : cursor_step_kind::history_lost);
+    history_detail::cursor_step step{};
+    if (context == capture_context_status::current) {
+        step = fallback_mode_ ? next_fallback(now) : next_native();
+    } else {
+        step =
+            make_step(context == capture_context_status::closed ? cursor_step_kind::disconnected
+                                                                : cursor_step_kind::history_lost);
     }
-    return fallback_mode_ ? next_fallback(now) : next_native();
+    return step;
 }
 
 history_detail::cursor_step source_history_cursor::next_native() noexcept {
@@ -188,7 +181,7 @@ history_detail::cursor_step source_history_cursor::merge_native_step() noexcept 
         return step;
     }
 
-    timeline_floor_qpc_ = max_qpc(timeline_floor_qpc_, checkpoint);
+    timeline_floor_qpc_ = (std::max)(timeline_floor_qpc_, checkpoint);
     return history_detail::cursor_step{
         .kind = cursor_step_kind::caught_up,
         .checkpoint_qpc = timeline_floor_qpc_,
@@ -266,50 +259,6 @@ history_detail::cursor_step source_history_cursor::fallback_checkpoint() noexcep
     };
 }
 
-history_detail::cursor_step source_history_cursor::try_native_promotion() noexcept {
-    const auto before = capture_.snapshot();
-    auto created = create_native_cursor();
-    auto native_failure_value = native_failure{};
-    if (!created.has_value()) {
-        native_failure_value = created.error();
-    } else {
-        const auto probe = std::move(*created);
-        const auto started = probe->start();
-        if (!started.has_value()) {
-            native_failure_value = started.error();
-        }
-        if (started.has_value()) {
-            const auto snapshot = capture_.snapshot();
-            if (snapshot.closed) {
-                return make_step(cursor_step_kind::disconnected);
-            }
-            if (snapshot.exhausted) {
-                native_retry_at_.reset();
-                return make_step(cursor_step_kind::progress);
-            }
-            if (before.input_profile.touch_enabled() &&
-                (!same_touch_epoch(snapshot) || !snapshot.callback_coverage ||
-                    before.coverage_generation != snapshot.coverage_generation)) {
-                capture_.record_fallback(input_fallback_reason::epoch_changed);
-                schedule_native_retry(current_time());
-                return make_step(cursor_step_kind::progress);
-            }
-            promotion_end_position_ = snapshot.next_position;
-            promotion_pending_ = true;
-            native_retry_at_.reset();
-            return make_step(cursor_step_kind::progress);
-        }
-    }
-    if (native_failure_value.cause == native_failure_cause::device_disconnected) {
-        return failure_step(native_failure_value);
-    }
-    capture_.record_fallback(native_failure_value.input_reason);
-
-    schedule_native_retry(current_time());
-    return make_step(cursor_step_kind::progress,
-        native_diagnostic{.code = native_failure_value.native_code});
-}
-
 history_detail::cursor_step source_history_cursor::emit_guide() noexcept {
     if (!pending_guide_.has_value()) {
         return make_step(cursor_step_kind::progress);
@@ -320,7 +269,6 @@ history_detail::cursor_step source_history_cursor::emit_guide() noexcept {
         record.kind == capture_record_kind::touch_cut) {
         return make_step(cursor_step_kind::history_lost);
     }
-
     guide_pressed_ = guide_pressed(record.sample.state);
     guide_known_ = record.sample.guide_known;
     guide_fresh_ = guide_known_;
@@ -368,7 +316,7 @@ history_detail::cursor_step source_history_cursor::emit_fallback(
 history_detail::cursor_step source_history_cursor::emit_reading(history_sample reading,
     history_record_origin origin,
     bool guide_known) noexcept {
-    timeline_floor_qpc_ = max_qpc(reading.effective_qpc, timeline_floor_qpc_);
+    timeline_floor_qpc_ = (std::max)(reading.effective_qpc, timeline_floor_qpc_);
     reading.state = logical_state(guide_known);
     reading.effective_qpc = timeline_floor_qpc_;
     reading.guide_known = guide_known;
@@ -393,17 +341,6 @@ history_detail::cursor_step source_history_cursor::make_step(cursor_step_kind ki
         step.loss = history_loss::unknown;
     }
     return step;
-}
-
-history_detail::cursor_step source_history_cursor::failure_step(
-    const native_failure& failure_value) noexcept {
-    auto kind = cursor_step_kind::provider_failure;
-    if (failure_value.cause == native_failure_cause::device_disconnected) {
-        kind = cursor_step_kind::disconnected;
-    } else if (failure_value.cause == native_failure_cause::clock_discontinuity) {
-        kind = cursor_step_kind::clock_discontinuity;
-    }
-    return make_step(kind, native_diagnostic{.code = failure_value.native_code});
 }
 
 history_detail::cursor_step source_history_cursor::failure_step(
@@ -471,7 +408,8 @@ gamepad_state source_history_cursor::logical_state(bool guide_known) const noexc
     if (guide_known && guide_pressed_) {
         pad.buttons |= guide_mask;
     }
-    return input::project({.pad = pad, .touch = current_touch_}, capture_.projection());
+    return input::project(input::physical_frame{.pad = pad, .touch = current_touch_},
+        capture_.projection());
 }
 
 bool source_history_cursor::same_touch_epoch(const capture_snapshot& snapshot) const noexcept {
@@ -499,23 +437,6 @@ void source_history_cursor::reset_progress() noexcept {
     initialized_ = false;
     promotion_pending_ = false;
     capture_position_exhausted_ = false;
-}
-
-void source_history_cursor::schedule_native_retry(history_time completion) noexcept {
-    constexpr auto maximum = history_time::max();
-    if (completion > maximum - native_retry_delay) {
-        native_retry_at_.reset();
-        return;
-    }
-    native_retry_at_ = completion + native_retry_delay;
-}
-
-history_time source_history_cursor::current_time() const noexcept {
-    return clock_ != nullptr ? clock_() : steady_clock_now();
-}
-
-history_time source_history_cursor::steady_clock_now() noexcept {
-    return std::chrono::steady_clock::now();
 }
 
 } // namespace inputnext::gameinput_detail

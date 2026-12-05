@@ -29,7 +29,7 @@
 #include <optional>
 #include <thread>
 
-namespace inputnext::keyboard {
+namespace inputnext::system_input {
 class bridge;
 }
 
@@ -63,7 +63,7 @@ struct native_session::implementation final {
     const runtime_id identity;
     device_registry registry;
     // GameInput borrows the publisher until its sources have drained.
-    std::shared_ptr<keyboard::bridge> keyboard_bridge;
+    std::shared_ptr<system_input::bridge> system_input_bridge;
     std::unique_ptr<gameinput_runtime> runtime;
     std::unique_ptr<gameinput_detail::runtime_output_access> runtime_access;
     std::unique_ptr<focus::observer> focus_observer;

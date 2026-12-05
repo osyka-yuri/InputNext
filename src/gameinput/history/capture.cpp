@@ -30,7 +30,8 @@ merge_guide(gamepad_state pad, bool guide_known, bool guide_pressed) noexcept {
 
 } // namespace
 
-history_capture::history_capture(input::program mappings, native_input_profile profile) noexcept
+history_capture::history_capture(const input::program& mappings,
+    native_input_profile profile) noexcept
     : mappings_(mappings),
       input_profile_(profile) {
     if (!mappings_.has_touch_routes()) {
@@ -106,14 +107,13 @@ void history_capture::append(capture_record_kind kind,
     bool guide_pressed,
     std::uint64_t source_timestamp_us,
     std::uint64_t qpc) noexcept {
-    log_.append(kind,
-        history_sample{
-            .state = merge_guide(pad, guide_known, guide_pressed),
-            .source_timestamp_us = source_timestamp_us,
-            .effective_qpc = qpc,
-            .guide_known = guide_known,
-        },
-        touch_.source);
+    const auto sample = history_sample{
+        .state = merge_guide(pad, guide_known, guide_pressed),
+        .source_timestamp_us = source_timestamp_us,
+        .effective_qpc = qpc,
+        .guide_known = guide_known,
+    };
+    static_cast<void>(log_.append(kind, sample, touch_.source));
 }
 
 void history_capture::refresh_fallback_baseline(std::uint64_t source_timestamp_us,

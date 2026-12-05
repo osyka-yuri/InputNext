@@ -63,8 +63,8 @@ void native_session::implementation::maintenance_loop() noexcept {
         return;
     }
 
-    if (keyboard_bridge != nullptr) {
-        keyboard_bridge->start();
+    if (system_input_bridge != nullptr) {
+        system_input_bridge->start();
     }
 
     for (;;) {

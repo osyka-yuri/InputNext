@@ -110,6 +110,12 @@ struct native_input_profile final {
         return callback_coherent && history != input_history_path::gamepad;
     }
 
+    [[nodiscard]] constexpr bool pointer_capable() const noexcept {
+        return transport == physical_transport::usb && callback_coherent &&
+               coordinates == touch_coordinate_source::surface && surface_width != 0U &&
+               surface_height != 0U;
+    }
+
     friend constexpr bool operator==(const native_input_profile&,
         const native_input_profile&) noexcept = default;
 };

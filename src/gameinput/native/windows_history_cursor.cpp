@@ -134,6 +134,20 @@ public:
         return read_result(result, reading);
     }
 
+    [[nodiscard]] native_history_read previous_pad(native_device_handle device,
+        void* reference) noexcept override {
+        if (!device.valid() || reference == nullptr) {
+            return failed_reading(native_history_read_kind::failure, E_INVALIDARG);
+        }
+        gameinput::IGameInputReading* reading{};
+        const auto result =
+            game_input_->GetPreviousReading(static_cast<gameinput::IGameInputReading*>(reference),
+                gameinput::GameInputKindGamepad,
+                as_device(device),
+                &reading);
+        return read_result(result, reading);
+    }
+
     [[nodiscard]] native_history_read current_composite(native_device_handle device,
         const native_input_profile& profile) noexcept override {
         if (!device.valid() || profile.history != input_history_path::composite ||

@@ -46,7 +46,7 @@ struct history_capture_test_access;
 
 class history_capture final {
 public:
-    explicit history_capture(input::program mappings = input::program::identity(),
+    explicit history_capture(const input::program& mappings = input::program::identity(),
         native_input_profile profile = {}) noexcept;
     ~history_capture() = default;
 

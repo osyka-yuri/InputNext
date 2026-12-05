@@ -689,8 +689,8 @@ private:
 
 class runtime_fixture final {
 public:
-    explicit runtime_fixture(input::program mappings = input::program::identity(),
-        keyboard::input_sink* keyboard_sink = nullptr)
+    explicit runtime_fixture(const input::program& mappings = input::program::identity(),
+        system_input::input_sink* system_input_sink = nullptr)
         : registry(test_runtime_id()) {
         auto fake_native = std::make_unique<fake_gameinput>();
         native = fake_native.get();
@@ -706,7 +706,7 @@ public:
             std::move(native_port),
             std::move(metadata_port),
             mappings,
-            keyboard_sink);
+            system_input_sink);
     }
 
     [[nodiscard]] static native_device_facts native_facts(std::u16string endpoint) {

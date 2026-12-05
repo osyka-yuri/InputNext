@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace inputnext::keyboard::detail {
+namespace inputnext::system_input::detail {
 namespace {
 
 using clock = pipe_clock;
@@ -208,7 +208,7 @@ random_bytes(std::uint8_t* output, const std::size_t length, DWORD& error) noexc
 }
 
 [[nodiscard]] std::wstring pipe_name(const std::array<std::uint8_t, 16U>& random) {
-    constexpr std::wstring_view root{L"\\\\.\\pipe\\InputNext.Keyboard."};
+    constexpr std::wstring_view root{L"\\\\.\\pipe\\InputNext.Delivery."};
     return std::wstring{root} + hex_lower(random.data(), random.size());
 }
 
@@ -306,7 +306,7 @@ struct child_identity final {
 
 [[nodiscard]] bool handshake(const pipe_context& context,
     const clock::time_point deadline,
-    const wire::message& hello,
+    const wire::handshake& hello,
     transport_failure& failure) noexcept {
     wire::frame_buffer encoded{};
     std::size_t encoded_size{};
@@ -335,16 +335,18 @@ struct child_identity final {
         failure = {.reason = wire::reason_bootstrap, .native_error = error_or_invalid(error)};
         return false;
     }
-    wire::message response{};
-    if (!wire::decode(response_bytes.data(), response_bytes.size(), response)) {
+    wire::handshake ready{};
+    if (!wire::decode(response_bytes.data(), response_bytes.size(), ready)) {
+        wire::message response{};
+        if (wire::decode(response_bytes.data(), response_bytes.size(), response) &&
+            response.type == wire::kind::error) {
+            failure = {.reason = response.reason, .native_error = response.native_error};
+            return false;
+        }
         failure = {.reason = wire::reason_protocol, .native_error = ERROR_INVALID_DATA};
         return false;
     }
-    if (response.type == wire::kind::error) {
-        failure = {.reason = response.reason, .native_error = response.native_error};
-        return false;
-    }
-    if (response.type != wire::kind::ready || response.nonce != hello.nonce ||
+    if (!wire::ready_matches_hello(hello, ready) ||
         WaitForSingleObject(context.process, 0U) != WAIT_TIMEOUT) {
         failure = {.reason = wire::reason_protocol, .native_error = ERROR_INVALID_DATA};
         return false;
@@ -355,13 +357,13 @@ struct child_identity final {
 } // namespace
 
 bool transport::launch_and_connect(const std::filesystem::path& executable,
-    const wire::message& hello,
+    const wire::handshake& hello,
     const HANDLE cancellation,
     transport& output,
     transport_failure& failure) noexcept {
     failure = {.reason = wire::reason_bootstrap, .native_error = ERROR_INVALID_PARAMETER};
     try {
-        if (!executable.is_absolute() || executable.filename() != L"inputnext-keyboard.exe" ||
+        if (!executable.is_absolute() || executable.filename() != L"inputnext-delivery.exe" ||
             hello.type != wire::kind::hello) {
             return false;
         }
@@ -475,4 +477,4 @@ bool transport::launch_and_connect(const std::filesystem::path& executable,
     }
 }
 
-} // namespace inputnext::keyboard::detail
+} // namespace inputnext::system_input::detail

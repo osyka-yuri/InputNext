@@ -32,5 +32,5 @@ The headers use the [MIT License](licenses/third-party/MIT-GameInput.txt). The r
 - Packages: `windows-sys` 0.61.2 and `windows-link` 0.2.1
 - Source: https://github.com/microsoft/windows-rs
 - License: [MIT License](licenses/third-party/MIT-windows-rs.txt)
-- Use: Windows API bindings and imports in the keyboard companion.
+- Use: Windows API bindings and imports in the system input companion.
 

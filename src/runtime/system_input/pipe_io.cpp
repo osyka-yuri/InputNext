@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <span>
 
-namespace inputnext::keyboard::detail {
+namespace inputnext::system_input::detail {
 using clock = pipe_clock;
 using std::chrono::milliseconds;
 
@@ -326,4 +326,4 @@ void pipe_frame_reader::reset() noexcept {
     frame_size_ = wire::header_size;
 }
 
-} // namespace inputnext::keyboard::detail
+} // namespace inputnext::system_input::detail

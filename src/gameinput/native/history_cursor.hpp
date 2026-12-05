@@ -4,12 +4,13 @@
 #include "gameinput/input_profile.hpp"
 #include "history.hpp"
 #include "history_api.hpp"
-#include "input/program.hpp"
 #include "input/touch_resolver.hpp"
 #include "port.hpp"
 
 #include <cstdint>
+#include <expected>
 #include <memory>
+#include <optional>
 
 namespace inputnext::gameinput_detail {
 
@@ -51,29 +52,30 @@ private:
         void* reading_{};
     };
 
-    struct bootstrap_reset_point final {
+    struct reading_sample final {
         reading_reference reading;
         native_history_frame frame{};
-    };
-
-    struct bootstrap_replay_result final {
-        input::touch_snapshot resolved{};
-        std::uint32_t transitions{};
+        std::uint64_t timestamp{};
     };
 
     [[nodiscard]] native_history_step failure_step(native_history_read read) noexcept;
-    [[nodiscard]] native_result<native_history_seed> start_composite(std::uint64_t qpc_frequency,
-        void* current_reading,
-        std::uint64_t current_timestamp,
-        std::uint64_t baseline_qpc,
-        const native_history_frame& current_frame) noexcept;
-    [[nodiscard]] native_result<bootstrap_reset_point> find_released_reset(void* current_reading,
-        std::uint64_t first_accepted_timestamp) noexcept;
-    [[nodiscard]] native_result<bootstrap_replay_result> replay_from_reset(
-        bootstrap_reset_point reset_point,
-        void* current_reading,
-        const native_history_frame& current_frame) noexcept;
-    [[nodiscard]] bool read_composite_frame(void* reading, native_history_frame& frame) noexcept;
+    [[nodiscard]] native_result<void> restore_start_state(const reading_sample& current) noexcept;
+    [[nodiscard]] native_result<reading_sample> find_released_reset(const reading_sample& current,
+        std::optional<std::uint64_t> first_accepted_timestamp) noexcept;
+    [[nodiscard]] static bool is_reset_frame(const native_history_frame& frame,
+        std::uint64_t timestamp,
+        std::optional<std::uint64_t> first_accepted_timestamp) noexcept;
+    [[nodiscard]] native_result<void> replay_from_reset(reading_sample anchor,
+        const reading_sample& current) noexcept;
+    [[nodiscard]] native_result<native_history_seed> start_current() noexcept;
+    [[nodiscard]] native_result<reading_sample> read_current(bool composite) noexcept;
+    [[nodiscard]] native_result<reading_sample> read_next_bootstrap(const reading_sample& previous,
+        const reading_sample& current) noexcept;
+    [[nodiscard]] std::expected<native_history_frame, input_fallback_reason> read_composite_frame(
+        void* reading) const noexcept;
+    [[nodiscard]] std::expected<native_history_frame, input_fallback_reason> read_replay_frame(
+        void* reading) const noexcept;
+    [[nodiscard]] input::touch_snapshot observe_frame(const native_history_frame& frame) noexcept;
     [[nodiscard]] native_history_step caught_up(native_history_read read,
         std::uint64_t observed_timestamp) noexcept;
     [[nodiscard]] native_history_step process_next_reading(native_history_read read) noexcept;
@@ -92,7 +94,6 @@ private:
     std::uint32_t bootstrap_transitions_{};
     bool session_retained_{};
     bool initialized_{};
-    input_fallback_reason last_composite_failure_reason_{input_fallback_reason::none};
 };
 
 } // namespace inputnext::gameinput_detail

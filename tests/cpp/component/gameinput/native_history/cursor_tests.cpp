@@ -123,6 +123,17 @@ public:
         return acquired_reading(action.kind, action.reading_index, action.native_code);
     }
 
+    [[nodiscard]] native_history_read previous_pad(native_device_handle device,
+        void* reference) noexcept override {
+        static_cast<void>(device);
+        const auto* const current = static_cast<scripted_reading*>(reference);
+        if (current == nullptr || current == data_.readings.data()) {
+            return native_history_read{.kind = native_history_read_kind::no_reading};
+        }
+        return acquired_reading(native_history_read_kind::reading,
+            static_cast<std::size_t>(current - data_.readings.data() - 1));
+    }
+
     [[nodiscard]] std::uint64_t reading_timestamp(void* reading) noexcept override {
         return static_cast<scripted_reading*>(reading)->timestamp_us;
     }

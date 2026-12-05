@@ -96,7 +96,7 @@ jobs:
             .cargo/config.toml
             .github
             tools/ci
-            crates/inputnext-keyboard
+            crates/inputnext-delivery
             cmake
             packaging
             Cargo.toml

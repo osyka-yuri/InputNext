@@ -29,8 +29,8 @@ void native_session::implementation::request_stop() noexcept {
 }
 
 bool native_session::implementation::close_admission_and_presentation() noexcept {
-    if (keyboard_bridge != nullptr) {
-        keyboard_bridge->close();
+    if (system_input_bridge != nullptr) {
+        system_input_bridge->close();
     }
     if (directinput_access != nullptr) {
         directinput_access->close_admission();
@@ -201,7 +201,7 @@ void native_session::implementation::shutdown() noexcept {
     output_executor.reset();
     runtime_access.reset();
     runtime.reset();
-    keyboard_bridge.reset();
+    system_input_bridge.reset();
     output_composition.reset();
     if (focus_observer != nullptr) {
         focus_observer->stop();

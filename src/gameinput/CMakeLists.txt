@@ -42,7 +42,7 @@ inputnext_configure_target(inputnext_gameinput_history)
 add_library(inputnext_gameinput_core STATIC
     core/publication_source.cpp
     core/publication_source_system_input.cpp
-    core/keyboard_tracker.cpp
+    core/discrete_input_tracker.cpp
 )
 target_include_directories(inputnext_gameinput_core PRIVATE
     "${PROJECT_SOURCE_DIR}/src"
@@ -83,6 +83,7 @@ if(INPUTNEXT_BUILD_GAMEINPUT)
         runtime/native_cleanup.cpp
         runtime/metadata.cpp
         runtime/readings.cpp
+        runtime/system_input_sources.cpp
         runtime/history.cpp
         runtime/history_access.cpp
         runtime/history_provider.cpp

@@ -52,8 +52,8 @@ private:
         return (state.buttons & guide_mask) != 0U;
     }
 
-    [[nodiscard]] native_result<std::unique_ptr<native_history_cursor>>
-    create_native_cursor() noexcept;
+    [[nodiscard]] native_result<std::unique_ptr<native_history_cursor>> create_native_cursor(
+        const capture_snapshot& snapshot) noexcept;
     [[nodiscard]] history_result<history_detail::cursor_seed>
     start_native(const native_history_seed& seed, const capture_snapshot& snapshot) noexcept;
     [[nodiscard]] history_result<history_detail::cursor_seed> start_without_native(

@@ -1,13 +1,13 @@
 #pragma once
 
-#include "gameinput/core/keyboard_tracker.hpp"
+#include "gameinput/core/discrete_input_tracker.hpp"
 #include "gameinput/input_profile.hpp"
 #include "gameinput/native/port.hpp"
 #include "gameinput/reading_parts.hpp"
 #include "history/cursor.hpp"
 #include "history/store.hpp"
-#include "input/keyboard_events.hpp"
 #include "input/program.hpp"
+#include "input/system_input_events.hpp"
 #include "metadata/provider.hpp"
 #include "owner_identity.hpp"
 #include <inputnext/device_identity.hpp>
@@ -100,7 +100,7 @@ struct gameinput_runtime::implementation final {
         std::optional<maintenance_time> registration_retry_at;
         std::optional<maintenance_time> reading_drain_retry_at;
         std::optional<maintenance_time> poll_at;
-        std::optional<maintenance_time> keyboard_baseline_retry_at;
+        std::optional<maintenance_time> system_input_baseline_retry_at;
         std::optional<maintenance_time> facts_retry_at;
         std::optional<maintenance_time> admission_retry_at;
         reading_owner reading_owner_context{};
@@ -117,7 +117,7 @@ struct gameinput_runtime::implementation final {
         bool release_inflight{};
         bool reading_registration_inflight{};
         bool registration_failed{};
-        bool keyboard_baseline_pending{};
+        bool system_input_baseline_pending{};
         bool metadata_fault{};
     };
 
@@ -183,7 +183,7 @@ struct gameinput_runtime::implementation final {
         std::unique_ptr<gameinput_detail::native_gameinput> native_port,
         std::unique_ptr<metadata_provider> metadata_port,
         input::program mappings = input::program::identity(),
-        keyboard::input_sink* keyboard_port = nullptr);
+        system_input::input_sink* system_input_port = nullptr);
 
     ~implementation() = default;
     implementation(const implementation&) = delete;
@@ -232,11 +232,14 @@ struct gameinput_runtime::implementation final {
     void service_reading_drains(maintenance_time now);
     void service_admissions(maintenance_time now);
     void service_readings(maintenance_time now);
-    void service_keyboard_sources(maintenance_time now);
-    void revoke_keyboard_sources();
-    [[nodiscard]] bool begin_keyboard_generation(std::uint64_t generation, maintenance_time now);
-    void service_keyboard_baselines(maintenance_time now);
-    void service_keyboard_baseline(std::size_t index, maintenance_time now);
+    void service_system_input_sources(maintenance_time now);
+    void revoke_system_input_sources();
+    void service_pointer_source(std::uint64_t generation);
+    [[nodiscard]] std::optional<owner_identity> select_pointer_owner_locked();
+    [[nodiscard]] bool begin_system_input_generation(std::uint64_t generation,
+        maintenance_time now);
+    void service_system_input_baselines(maintenance_time now);
+    void service_system_input_baseline(std::size_t index, maintenance_time now);
     void try_register_readings(std::size_t index, std::uint64_t generation, maintenance_time now);
     void seed_current(std::size_t index,
         std::uint64_t generation,
@@ -302,7 +305,7 @@ struct gameinput_runtime::implementation final {
     device_registry& registry;
     gameinput_options options;
     const input::program input_program;
-    keyboard::input_sink* keyboard_sink{};
+    system_input::input_sink* system_input_sink{};
     std::unique_ptr<gameinput_detail::native_gameinput> native;
     std::unique_ptr<metadata_provider> metadata;
     history_provider history_provider_port;
@@ -314,6 +317,8 @@ struct gameinput_runtime::implementation final {
     std::condition_variable output_cleanup_wake;
     phase state{phase::created};
     std::array<owner_slot, runtime_detail::native_owner_capacity> owners{};
+    std::optional<owner_identity> pointer_owner;
+    std::uint64_t pointer_owner_generation{};
     std::array<bool, runtime_detail::native_owner_capacity> facts_attempted{};
     std::array<catalogue_entry, gameinput_live_connection_capacity> catalogue{};
     gameinput_detail::native_device_callback_context watch_context{};

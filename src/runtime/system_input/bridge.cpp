@@ -1,9 +1,8 @@
 #include "bridge.hpp"
 
+#include "bridge_configuration.hpp"
 #include "frame_queue.hpp"
-#include "input/keyboard_events.hpp"
-#include "input/keyboard_key.hpp"
-#include "input/program.hpp"
+#include "input/system_input_events.hpp"
 #include "transport.hpp"
 #include "wire.hpp"
 
@@ -12,6 +11,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -22,7 +22,7 @@
 #include <thread>
 #include <utility>
 
-namespace inputnext::keyboard {
+namespace inputnext::system_input {
 namespace {
 
 struct failure_diagnostic final {
@@ -36,10 +36,11 @@ enum class service_result : std::uint8_t { idle, progressed, failed };
 constexpr std::size_t reset_publish_attempt_limit{8U};
 constexpr DWORD frame_write_timeout_ms{50U};
 constexpr DWORD close_write_timeout_ms{50U};
-constexpr std::uint32_t source_mask{(1U << wire::route_count) - 1U};
-static_assert(static_cast<std::size_t>(input::source::count) == wire::route_count);
+constexpr auto discrete_max_age = std::chrono::milliseconds{250};
+constexpr auto motion_max_age = std::chrono::milliseconds{20};
 static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
 static_assert(std::atomic<bool>::is_always_lock_free);
+static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
 
 [[nodiscard]] bool handle_valid(const HANDLE handle) noexcept {
     return handle != nullptr && handle != INVALID_HANDLE_VALUE;
@@ -64,7 +65,7 @@ static_assert(std::atomic<bool>::is_always_lock_free);
 
 void report_failure(const failure_diagnostic diagnostic) noexcept {
     try {
-        std::string message{"InputNext keyboard: "};
+        std::string message{"InputNext system input: "};
         message += diagnostic.category;
         message += " (";
         message += reason_name(diagnostic.reason);
@@ -73,7 +74,7 @@ void report_failure(const failure_diagnostic diagnostic) noexcept {
         message += ")\n";
         OutputDebugStringA(message.c_str());
     } catch (...) {
-        OutputDebugStringA("InputNext keyboard: bridge failure\n");
+        OutputDebugStringA("InputNext system input: bridge failure\n");
     }
 }
 
@@ -84,19 +85,65 @@ void report_failure(const failure_diagnostic diagnostic) noexcept {
                BCRYPT_USE_SYSTEM_PREFERRED_RNG) >= 0;
 }
 
-[[nodiscard]] bool is_fresh(const std::uint64_t captured_qpc,
-    const std::uint64_t frequency) noexcept {
+[[nodiscard]] bool is_fresh(const frame& event,
+    const std::uint64_t frequency,
+    const std::chrono::milliseconds maximum_age_duration) noexcept {
     LARGE_INTEGER current{};
-    if (captured_qpc == 0U || frequency == 0U || QueryPerformanceCounter(&current) == FALSE ||
-        current.QuadPart <= 0) {
+    if (event.observation_qpc == 0U || frequency == 0U || maximum_age_duration.count() <= 0 ||
+        QueryPerformanceCounter(&current) == FALSE || current.QuadPart <= 0) {
         return false;
     }
     const auto now = static_cast<std::uint64_t>(current.QuadPart);
-    if (captured_qpc > now) {
+    if (event.observation_qpc > now) {
         return false;
     }
-    const auto maximum_age = (frequency / 4U) + (frequency % 4U == 0U ? 0U : 1U);
-    return now - captured_qpc < maximum_age;
+    const auto maximum_age_ms = static_cast<std::uint64_t>(maximum_age_duration.count());
+    const auto fraction = 1000U / maximum_age_ms;
+    const auto maximum_age_ticks = (frequency / fraction) + (frequency % fraction == 0U ? 0U : 1U);
+    return now - event.observation_qpc < maximum_age_ticks;
+}
+
+[[nodiscard]] bool observation_is_fresh(const frame& event,
+    const std::uint64_t frequency) noexcept {
+    switch (event.kind) {
+    case frame_kind::move:
+    case frame_kind::scroll:
+        return is_fresh(event, frequency, motion_max_age);
+    case frame_kind::baseline:
+    case frame_kind::pointer_ready:
+        return is_fresh(event, frequency, discrete_max_age);
+    case frame_kind::observation:
+        return (event.held == held_update::drop_touch && !has_gesture(event)) ||
+               is_fresh(event, frequency, discrete_max_age);
+    case frame_kind::drag:
+        return event.drag != drag_phase::begin || is_fresh(event, frequency, discrete_max_age);
+    case frame_kind::retire:
+    case frame_kind::pointer_lost:
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]] wire::kind source_kind(const frame& event) noexcept {
+    switch (event.kind) {
+    case frame_kind::baseline:
+        return wire::kind::baseline;
+    case frame_kind::observation:
+        return wire::kind::observation;
+    case frame_kind::pointer_ready:
+        return wire::kind::pointer_ready;
+    case frame_kind::retire:
+        return wire::kind::retire;
+    case frame_kind::pointer_lost:
+        return wire::kind::pointer_lost;
+    case frame_kind::move:
+        return wire::kind::move;
+    case frame_kind::scroll:
+        return wire::kind::scroll;
+    case frame_kind::drag:
+        return wire::kind::drag;
+    }
+    return wire::kind::invalid;
 }
 
 [[nodiscard]] bool write_message(detail::transport& connection,
@@ -104,7 +151,7 @@ void report_failure(const failure_diagnostic diagnostic) noexcept {
     HANDLE cancellation,
     const DWORD timeout_ms,
     DWORD& error) noexcept {
-    wire::frame_buffer encoded{};
+    wire::frame_buffer encoded;
     std::size_t encoded_size{};
     if (!wire::encode(message, encoded, encoded_size)) {
         error = ERROR_INVALID_DATA;
@@ -122,10 +169,10 @@ struct bridge::shared_state final : std::enable_shared_from_this<shared_state> {
     shared_state& operator=(shared_state&&) = delete;
 
     explicit shared_state(std::filesystem::path executable_path,
-        const std::array<std::uint16_t, wire::route_count>& route_ids,
+        const detail::bridge_configuration& config,
         const std::uint64_t qpc_frequency) noexcept
         : executable(std::move(executable_path)),
-          routes(route_ids),
+          configuration(config),
           frequency(qpc_frequency),
           boot_cancel(CreateEventW(nullptr, TRUE, FALSE, nullptr)),
           queue_ready(CreateEventW(nullptr, FALSE, FALSE, nullptr)) {}
@@ -219,6 +266,19 @@ struct bridge::shared_state final : std::enable_shared_from_this<shared_state> {
             error);
     }
 
+    [[nodiscard]] bool write_encoded(const wire::frame_buffer& encoded,
+        const std::size_t encoded_size,
+        detail::transport& connection,
+        const DWORD timeout,
+        DWORD& error) noexcept {
+        const auto is_closing = closing.load(std::memory_order_acquire);
+        if (is_closing) {
+            error = ERROR_CANCELLED;
+            return false;
+        }
+        return connection.write_frame(encoded, encoded_size, boot_cancel, timeout, error);
+    }
+
     [[nodiscard]] bool process_incoming(const wire::message& message,
         detail::transport& connection,
         std::uint64_t& highest_generation) noexcept {
@@ -286,9 +346,13 @@ struct bridge::shared_state final : std::enable_shared_from_this<shared_state> {
         case wire::kind::ready:
         case wire::kind::pong:
         case wire::kind::baseline:
-        case wire::kind::activity:
+        case wire::kind::observation:
         case wire::kind::retire:
-        case wire::kind::touch_lost:
+        case wire::kind::pointer_ready:
+        case wire::kind::pointer_lost:
+        case wire::kind::move:
+        case wire::kind::scroll:
+        case wire::kind::drag:
         case wire::kind::reset:
         case wire::kind::close:
             report_failure({.category = "peer-protocol",
@@ -323,66 +387,85 @@ struct bridge::shared_state final : std::enable_shared_from_this<shared_state> {
         return true;
     }
 
-    [[nodiscard]] bool send_frame(detail::transport& connection,
-        const frame& event,
-        const std::uint64_t active_generation) noexcept {
-        if (event.generation == 0U || event.generation != active_generation) {
-            return true;
-        }
-        if (event.connection == 0U || sequence == std::numeric_limits<std::uint64_t>::max()) {
-            request_reset(event.generation);
-            return true;
-        }
-        wire::message message{};
-        message.generation = event.generation;
-        message.sequence = sequence + 1U;
-        message.connection = event.connection;
-        switch (event.kind) {
-        case frame_kind::baseline:
-            if (event.active != 0U || !is_fresh(event.observation_qpc, frequency)) {
-                request_reset(event.generation);
-                return true;
-            }
-            message.type = wire::kind::baseline;
-            message.observation_qpc = event.observation_qpc;
-            break;
-        case frame_kind::activity:
-            if ((event.active & ~source_mask) != 0U ||
-                !is_fresh(event.observation_qpc, frequency)) {
-                request_reset(event.generation);
-                return true;
-            }
-            message.type = wire::kind::activity;
-            message.observation_qpc = event.observation_qpc;
-            message.active_mask = event.active;
-            break;
-        case frame_kind::touch_lost:
-            if (event.active != 0U || event.observation_qpc != 0U) {
-                request_reset(event.generation);
-                return true;
-            }
-            message.type = wire::kind::touch_lost;
-            break;
-        case frame_kind::retire:
-            if (event.active != 0U || event.observation_qpc != 0U) {
-                request_reset(event.generation);
-                return true;
-            }
-            message.type = wire::kind::retire;
-            break;
-        default:
-            request_reset(event.generation);
-            return true;
-        }
-
-        DWORD error{};
-        if (!write(message, connection, frame_write_timeout_ms, error)) {
-            report_failure({.category = "activity-write",
-                .reason = wire::reason_delivery,
-                .native_error = error});
+    [[nodiscard]] bool prepare_frame(detail::queued_input& queued) noexcept {
+        auto& event = queued.value;
+        if (event.generation == 0U ||
+            event.generation != current_generation.load(std::memory_order_acquire)) {
             return false;
         }
-        sequence = message.sequence;
+        if (!queue.is_current(queued)) {
+            if (event.kind != frame_kind::observation) {
+                return false;
+            }
+            event = without_gesture(event);
+            if (!has_observation_effects(event)) {
+                return false;
+            }
+        }
+        if (observation_is_fresh(event, frequency)) {
+            return true;
+        }
+        if (event.kind == frame_kind::observation && event.held == held_update::drop_touch) {
+            event = without_gesture(event);
+            return true;
+        }
+        if (!is_expendable(event)) {
+            request_reset(event.generation);
+        }
+        return false;
+    }
+
+    [[nodiscard]] bool send_frame(detail::transport& connection,
+        detail::queued_input& queued) noexcept {
+        const auto& event = queued.value;
+        const auto type = source_kind(event);
+        while (prepare_frame(queued)) {
+            if (sequence == std::numeric_limits<std::uint64_t>::max()) {
+                request_reset(event.generation);
+                return true;
+            }
+            const wire::message message{
+                .type = type,
+                .generation = event.generation,
+                .sequence = sequence + 1U,
+                .connection = event.connection,
+                .observation_qpc = event.observation_qpc,
+                .held = event.held,
+                .active = event.active,
+                .wheel_edges = event.wheel_edges,
+                .gesture = event.gesture,
+                .dx = event.dx,
+                .dy = event.dy,
+                .tap_token = event.tap_token,
+                .scroll_steps = event.scroll_steps,
+                .axis = event.axis,
+                .drag = event.drag,
+            };
+            wire::frame_buffer encoded;
+            std::size_t encoded_size{};
+            if (!wire::encode(message, encoded, encoded_size)) {
+                if (!is_expendable(event)) {
+                    request_reset(event.generation);
+                }
+                return true;
+            }
+            if (event.generation != current_generation.load(std::memory_order_acquire)) {
+                return true;
+            }
+            if (!queue.is_current(queued)) {
+                // Re-encode only if a loss arrived while encoding a contact effect.
+                continue;
+            }
+            DWORD error{};
+            if (!write_encoded(encoded, encoded_size, connection, frame_write_timeout_ms, error)) {
+                report_failure({.category = "observation-write",
+                    .reason = wire::reason_delivery,
+                    .native_error = error});
+                return false;
+            }
+            sequence = message.sequence;
+            return true;
+        }
         return true;
     }
 
@@ -434,13 +517,11 @@ struct bridge::shared_state final : std::enable_shared_from_this<shared_state> {
     }
 
     [[nodiscard]] service_result service_activity(detail::transport& connection) noexcept {
-        frame queued{};
+        detail::queued_input queued{};
         if (!queue.try_dequeue(queued)) {
             return service_result::idle;
         }
-        const auto active_generation = current_generation.load(std::memory_order_acquire);
-        return send_frame(connection, queued, active_generation) ? service_result::progressed
-                                                                 : service_result::failed;
+        return send_frame(connection, queued) ? service_result::progressed : service_result::failed;
     }
 
     [[nodiscard]] bool wait_for_work(const detail::transport& connection) const noexcept {
@@ -502,10 +583,7 @@ struct bridge::shared_state final : std::enable_shared_from_this<shared_state> {
     }
 
     void run() noexcept {
-        wire::message hello{};
-        hello.type = wire::kind::hello;
-        hello.nonce = nonce;
-        hello.routes = routes;
+        const auto hello = configuration.hello(nonce);
         detail::transport connection;
         detail::transport_failure failure{};
         if (!detail::transport::launch_and_connect(executable,
@@ -525,7 +603,7 @@ struct bridge::shared_state final : std::enable_shared_from_this<shared_state> {
     }
 
     std::filesystem::path executable;
-    std::array<std::uint16_t, wire::route_count> routes{};
+    const detail::bridge_configuration configuration;
     detail::frame_queue queue;
     const std::uint64_t frequency{};
     std::array<std::uint8_t, 16U> nonce{};
@@ -543,30 +621,23 @@ struct bridge::shared_state final : std::enable_shared_from_this<shared_state> {
 std::shared_ptr<bridge> bridge::create(std::filesystem::path executable,
     const input::program& mappings) noexcept {
     try {
-        if (!executable.is_absolute() || executable.filename() != L"inputnext-keyboard.exe" ||
-            !mappings.has_keyboard_routes()) {
+        if (!executable.is_absolute() || executable.filename() != L"inputnext-delivery.exe") {
+            return nullptr;
+        }
+        const auto configuration = detail::bridge_configuration::from_program(mappings);
+        if (!configuration.has_value()) {
             return nullptr;
         }
         LARGE_INTEGER qpc_frequency{};
         if (QueryPerformanceFrequency(&qpc_frequency) == FALSE || qpc_frequency.QuadPart <= 0) {
             return nullptr;
         }
-        std::array<std::uint16_t, wire::route_count> routes{};
-        for (std::size_t index{}; index < routes.size(); ++index) {
-            const auto& mapping = mappings.mapping(static_cast<input::source>(index));
-            if (mapping.kind == input::target_kind::keyboard) {
-                if (!input::valid_keyboard_key(mapping.key)) {
-                    return nullptr;
-                }
-                routes[index] = mapping.key;
-            }
-        }
         std::array<std::uint8_t, 16U> nonce{};
         if (!generate_nonce(nonce)) {
             return nullptr;
         }
         auto state = std::make_shared<shared_state>(std::move(executable),
-            routes,
+            *configuration,
             static_cast<std::uint64_t>(qpc_frequency.QuadPart));
         state->nonce = nonce;
         if (!state->valid()) {
@@ -605,10 +676,16 @@ void bridge::submit(const frame& event) noexcept {
         state_->closing.load(std::memory_order_acquire)) {
         return;
     }
-    if (!state_->queue.try_enqueue(event)) {
-        state_->request_reset(generation);
-    } else {
+    if (!state_->configuration.allows(event)) {
+        if (!is_expendable(event)) {
+            state_->request_reset(generation);
+        }
+        return;
+    }
+    if (state_->queue.try_enqueue(event)) {
         static_cast<void>(SetEvent(state_->queue_ready));
+    } else if (!is_expendable(event)) {
+        state_->request_reset(generation);
     }
 }
 
@@ -616,4 +693,4 @@ void bridge::reset(const std::uint64_t generation) noexcept {
     state_->request_reset(generation);
 }
 
-} // namespace inputnext::keyboard
+} // namespace inputnext::system_input

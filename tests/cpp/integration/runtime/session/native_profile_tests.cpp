@@ -1,5 +1,7 @@
 #include "audio/service.hpp"
 #include "audio/unavailable_native_factory.hpp"
+#include "input/program.hpp"
+#include "input/system_bindings.hpp"
 #include "native_test_support.hpp"
 
 #include "cpp/integration/gameinput/runtime/metadata_test_support.hpp"
@@ -181,7 +183,10 @@ remap = [{ from = "face_bottom", to = { key = "f5" } }]
 )toml");
     REQUIRE(parsed.has_value());
     REQUIRE(parsed->diagnostics.empty());
-    REQUIRE(parsed->settings.input.has_keyboard_routes());
+    REQUIRE(parsed->settings.input.has_system_routes());
+    REQUIRE(parsed->settings.input.system_actions().size() == 1U);
+    constexpr input::system_action key{.kind = input::system_action_kind::key, .value = 0x3fU};
+    CHECK(parsed->settings.input.system_actions().front() == key);
     profile_session fixture{parsed->settings,
         static_cast<button_mask>(gamepad_button::south) |
             static_cast<button_mask>(gamepad_button::north)};

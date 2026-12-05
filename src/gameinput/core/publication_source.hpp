@@ -1,14 +1,18 @@
 #pragma once
 
-#include "gameinput/core/keyboard_tracker.hpp"
+#include "gameinput/core/discrete_input_tracker.hpp"
 #include "gameinput/history/capture.hpp"
 #include "gameinput/reading_parts.hpp"
-#include "input/keyboard_events.hpp"
+#include "input/pointer_tracker.hpp"
+#include "input/sources.hpp"
+#include "input/system_input_events.hpp"
 #include <inputnext/error.hpp>
 #include <inputnext/gamepad_state.hpp>
 #include <inputnext/input_binding.hpp>
 #include <inputnext/source_lifetime.hpp>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -23,6 +27,11 @@ struct seed_ticket final {
     std::uint64_t touch_generation{};
 };
 
+struct pointer_generation_seed final {
+    std::uint64_t generation{};
+    std::uint64_t cut{};
+};
+
 // Narrow constructor seam for exercising terminal epoch exhaustion.
 struct publication_epoch_seed final {
     std::uint64_t pad_epoch{};
@@ -32,6 +41,7 @@ struct publication_epoch_seed final {
 
 enum class publication_outcome : std::uint8_t {
     published,
+    // A lane consumed the reading without publishing a gamepad snapshot.
     partial_only,
     stale_seed,
     invalid,
@@ -67,34 +77,59 @@ struct source_status final {
 class publication_source final : public source_lifetime {
 public:
     explicit publication_source(publication_epoch_seed seed = {},
-        input::program mappings = input::program::identity(),
+        const input::program& mappings = input::program::identity(),
         native_input_profile profile = {},
-        keyboard::input_sink* keyboard = nullptr) noexcept;
+        system_input::input_sink* system_input = nullptr) noexcept;
 
     [[nodiscard]] bind_outcome bind(producer_binding binding);
     [[nodiscard]] seed_ticket before_seed() const;
-    void set_keyboard_connection(std::uint64_t connection) noexcept;
-    [[nodiscard]] bool has_keyboard_tracker() const noexcept;
-    [[nodiscard]] std::uint64_t keyboard_generation() const noexcept;
-    [[nodiscard]] bool begin_keyboard_generation(keyboard_generation_seed seed) noexcept;
-    [[nodiscard]] bool keyboard_baseline_established() const noexcept;
-    void revoke_keyboard_generation() noexcept;
-    [[nodiscard]] keyboard_seed_ticket before_keyboard_seed() const noexcept;
-    void seed_keyboard(keyboard_seed_ticket ticket, const reading_parts& parts) noexcept;
-    [[nodiscard]] publication_outcome on_callback(const reading_parts& parts);
+    void set_system_input_connection(std::uint64_t connection) noexcept;
+    [[nodiscard]] bool has_discrete_input_tracker() const noexcept;
+    [[nodiscard]] bool has_pointer_tracker() const noexcept;
+    [[nodiscard]] std::uint64_t pointer_generation() const noexcept;
+    [[nodiscard]] bool begin_pointer_generation(pointer_generation_seed seed) noexcept;
+    [[nodiscard]] std::uint64_t system_input_generation() const noexcept;
+    [[nodiscard]] bool begin_system_input_generation(system_input_generation_seed seed) noexcept;
+    [[nodiscard]] bool system_input_baseline_established() const noexcept;
+    void revoke_system_input_generation() noexcept;
+    [[nodiscard]] system_input_seed_ticket before_system_input_seed() const noexcept;
+    void seed_system_input(system_input_seed_ticket ticket, const reading_parts& parts) noexcept;
+    [[nodiscard]] publication_outcome on_callback(const reading_parts& parts,
+        bool accept_pointer = true);
     [[nodiscard]] publication_outcome on_seed(seed_ticket ticket,
         const reading_parts& parts,
-        keyboard_seed_ticket keyboard_ticket = {});
+        system_input_seed_ticket system_input_ticket = {});
     [[nodiscard]] history_capture& history() noexcept;
     void set_callback_coverage(bool active);
     void close();
     [[nodiscard]] source_status status() const;
 
 private:
-    [[nodiscard]] publication_outcome apply(const reading_parts& parts,
+    struct accepted_capture final {
+        bool pending{};
+        bool pad{};
+        bool guide{};
+        bool touch{};
+        bool seed{};
+    };
+
+    static constexpr std::array swipe_sources{
+        input::source::swipe_left,
+        input::source::swipe_right,
+        input::source::swipe_up,
+        input::source::swipe_down,
+    };
+    static_assert(swipe_sources.size() == static_cast<std::size_t>(input::swipe_direction::count));
+
+    [[nodiscard]] publication_outcome apply_locked(const reading_parts& parts,
         seed_ticket ticket,
         bool is_seed,
-        keyboard_seed_ticket keyboard_ticket = {});
+        system_input_seed_ticket system_input_ticket,
+        accepted_capture& capture);
+    [[nodiscard]] bool observe_pointer_locked(const reading_parts& parts,
+        input::pointer_intent& intent) noexcept;
+    void publish_pointer_intent(const input::pointer_intent& intent,
+        std::uint64_t observation_qpc) noexcept;
     [[nodiscard]] bool
     advance_callback_epochs(bool accept_pad, bool accept_guide, bool accept_touch) noexcept;
     void commit_lanes(const reading_parts& parts, bool accept_pad, bool accept_guide) noexcept;
@@ -103,7 +138,13 @@ private:
         bool accept_guide,
         bool accept_touch,
         bool is_seed,
-        keyboard_seed_ticket keyboard_ticket);
+        system_input_seed_ticket system_input_ticket,
+        accepted_capture& capture);
+    void commit_system_input(const reading_parts& parts,
+        bool accept_pad,
+        bool accept_touch,
+        bool is_seed,
+        system_input_seed_ticket ticket) noexcept;
     [[nodiscard]] publication_outcome map_publication_failure(error failure) noexcept;
     [[nodiscard]] bool invalidate_touch_locked(input_fallback_reason reason, bool revoke_profile);
     void close_locked();
@@ -130,9 +171,13 @@ private:
     std::optional<input::touch_observation> pad_touch_observation_ = std::nullopt;
     bool pad_touch_observation_accepted_{};
     input::touch_resolver touch_;
-    std::unique_ptr<keyboard_tracker> keyboard_tracker_;
+    std::unique_ptr<discrete_input_tracker> discrete_input_tracker_;
+    system_input::input_sink* system_input_sink_{};
+    std::optional<input::pointer_tracker> pointer_tracker_;
+    std::uint64_t system_connection_{};
+    std::uint64_t pointer_generation_{};
     bool touch_enabled_{};
-    bool touch_suspended_{};
+    bool callbacks_suspended_{};
     std::uint64_t last_source_timestamp_us_{};
     std::uint64_t last_observation_qpc_{};
 };

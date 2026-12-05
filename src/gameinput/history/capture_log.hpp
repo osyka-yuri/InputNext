@@ -65,7 +65,8 @@ public:
     [[nodiscard]] bool exhausted() const noexcept;
     [[nodiscard]] bool closed() const noexcept;
 
-    void append(capture_record_kind kind,
+    // Returns the committed position, or zero if the log is closed or exhausted.
+    [[nodiscard]] std::uint64_t append(capture_record_kind kind,
         const history_sample& sample,
         input::touch_source touch = input::touch_source::none) noexcept;
     void exhaust() noexcept;

@@ -1,9 +1,9 @@
 add_executable(inputnext_runtime_session_tests
-    keyboard_companion_tests.cpp
-    keyboard_job_tests.cpp
-    keyboard_sendinput_qualification.cpp
-    keyboard_transport_tests.cpp
-    keyboard_wire_tests.cpp
+    system_input_companion_tests.cpp
+    system_input_job_tests.cpp
+    system_input_sendinput_qualification.cpp
+    system_input_transport_tests.cpp
+    system_input_wire_tests.cpp
     native_tests.cpp
     native_progress_tests.cpp
     native_drain_tests.cpp
@@ -21,9 +21,9 @@ target_include_directories(inputnext_runtime_session_tests PRIVATE
     "${PROJECT_SOURCE_DIR}/tools"
 )
 inputnext_configure_target(inputnext_runtime_session_tests)
-add_dependencies(inputnext_runtime_session_tests inputnext_keyboard_companion)
+add_dependencies(inputnext_runtime_session_tests inputnext_delivery_companion)
 target_compile_definitions(inputnext_runtime_session_tests PRIVATE
-    "INPUTNEXT_KEYBOARD_TEST_EXECUTABLE=L\"${INPUTNEXT_KEYBOARD_EXECUTABLE}\"")
+    "INPUTNEXT_SYSTEM_INPUT_TEST_EXECUTABLE=L\"${INPUTNEXT_SYSTEM_INPUT_EXECUTABLE}\"")
 
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/results")
 set(runtime_session_discovery_options
@@ -32,12 +32,12 @@ set(runtime_session_discovery_options
     OUTPUT_SUFFIX .txt
 )
 catch_discover_tests(inputnext_runtime_session_tests
-    TEST_SPEC "~[.owned-child]~[.keyboard-qualification]~[keyboard-process]"
+    TEST_SPEC "~[.owned-child]~[.system-input-qualification]~[system-input-process]"
     PROPERTIES TIMEOUT 30
     ${runtime_session_discovery_options}
 )
 catch_discover_tests(inputnext_runtime_session_tests
-    TEST_SPEC "[keyboard-process]"
-    PROPERTIES TIMEOUT 30 RESOURCE_LOCK inputnext_keyboard_delivery
+    TEST_SPEC "[system-input-process]"
+    PROPERTIES TIMEOUT 30 RESOURCE_LOCK inputnext_system_input_delivery
     ${runtime_session_discovery_options}
 )

@@ -10,7 +10,7 @@
 #include <span>
 #include <utility>
 
-namespace inputnext::keyboard::detail {
+namespace inputnext::system_input::detail {
 
 transport::~transport() noexcept {
     close();
@@ -66,4 +66,4 @@ void transport::close() noexcept {
     process_.reset();
 }
 
-} // namespace inputnext::keyboard::detail
+} // namespace inputnext::system_input::detail

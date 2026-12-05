@@ -62,6 +62,8 @@ struct native_reading_callback_context final {
     // Frozen for the lifetime of the registered callback. The native adapter uses this only to
     // choose which cached reading views to extract; it never qualifies a device from this value.
     native_input_profile input_profile{};
+    bool capture_touch_click{};
+    bool capture_pointer_contacts{};
 };
 
 enum class native_reading_lane : std::uint8_t {

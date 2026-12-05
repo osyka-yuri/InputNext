@@ -10,7 +10,7 @@
 #include <span>
 #include <utility>
 
-namespace inputnext::keyboard::detail {
+namespace inputnext::system_input::detail {
 
 // Owns one Win32 handle. INVALID_HANDLE_VALUE is treated like a null handle.
 class unique_handle final {
@@ -128,4 +128,4 @@ connect_pipe(const pipe_context& context, pipe_clock::time_point deadline, DWORD
     std::span<const std::uint8_t>& frame,
     DWORD& error) noexcept;
 
-} // namespace inputnext::keyboard::detail
+} // namespace inputnext::system_input::detail

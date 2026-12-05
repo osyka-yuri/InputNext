@@ -4,7 +4,6 @@
 #include "gameinput/input_profile.hpp"
 #include "history.hpp"
 #include "history_api.hpp"
-#include "input/program.hpp"
 #include "input/touch_resolver.hpp"
 #include "port.hpp"
 #include <inputnext/gamepad_state.hpp>
@@ -14,10 +13,13 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <utility>
 
 namespace inputnext::gameinput_detail {
 namespace {
+
+constexpr std::uint32_t bootstrap_limit = 256U;
 
 [[nodiscard]] native_history_step clock_discontinuity() noexcept {
     return native_history_step{.kind = native_history_step_kind::clock_discontinuity};
@@ -197,6 +199,10 @@ std::uint32_t native_history_cursor_impl::bootstrap_transitions() const noexcept
 }
 
 native_result<native_history_seed> native_history_cursor_impl::start() noexcept {
+    return start_current();
+}
+
+native_result<native_history_seed> native_history_cursor_impl::start_current() noexcept {
     bootstrap_transitions_ = 0U;
     reference_.reset();
     initialized_ = false;
@@ -216,41 +222,11 @@ native_result<native_history_seed> native_history_cursor_impl::start() noexcept 
     if (!start_clock.has_value()) {
         return std::unexpected(start_clock.error());
     }
-    const auto current =
-        composite ? api_->current_composite(device_, profile_) : api_->current_pad(device_);
-    reading_reference current_reading{*api_, current.reading};
-    if (current.kind != native_history_read_kind::reading || current_reading.get() == nullptr) {
-        const auto cause = current.kind == native_history_read_kind::disconnected
-                               ? native_failure_cause::device_disconnected
-                               : native_failure_cause::no_current_reading;
-        return std::unexpected(native_failure{.cause = cause, .native_code = current.native_code});
+    auto current = read_current(composite);
+    if (!current.has_value()) {
+        return std::unexpected(current.error());
     }
-
-    const auto source_timestamp = api_->reading_timestamp(current_reading.get());
-    gamepad_state state{};
-    native_history_frame composite_frame{};
-    if (composite) {
-        if (!read_composite_frame(current_reading.get(), composite_frame)) {
-            return std::unexpected(native_failure{
-                .cause = native_failure_cause::native_failure,
-                .native_code = current.native_code,
-                .input_reason = last_composite_failure_reason_,
-            });
-        }
-        state = composite_frame.pad;
-    } else {
-        auto pad = api_->read_gamepad(current_reading.get());
-        if (!pad.has_value()) {
-            return std::unexpected(pad.error());
-        }
-        state = *pad;
-        if (!is_valid_gamepad_state(state)) {
-            return std::unexpected(native_failure{
-                .cause = native_failure_cause::native_failure,
-                .native_code = current.native_code,
-            });
-        }
-    }
+    const auto source_timestamp = current->timestamp;
 
     const auto mapped_reading = map_initial_reading(*api_, *start_clock, source_timestamp);
     if (!mapped_reading.has_value()) {
@@ -258,110 +234,119 @@ native_result<native_history_seed> native_history_cursor_impl::start() noexcept 
     }
     const auto baseline_qpc = *mapped_reading;
 
-    native_history_seed seed{};
-    if (composite) {
-        auto composite_seed = start_composite(start_clock->qpc_frequency,
-            current_reading.get(),
-            source_timestamp,
-            baseline_qpc,
-            composite_frame);
-        if (!composite_seed.has_value()) {
-            return std::unexpected(composite_seed.error());
-        }
-        seed = *composite_seed;
-    } else {
-        static_cast<void>(touch_resolver_.reset());
-        seed = native_history_seed{
-            .baseline =
-                input_update{
-                    .state = state,
-                    .source_timestamp_us = source_timestamp,
-                    .observation_qpc = baseline_qpc,
-                },
-            .qpc_frequency = start_clock->qpc_frequency,
-        };
+    const auto restored = restore_start_state(*current);
+    if (!restored.has_value()) {
+        return std::unexpected(restored.error());
     }
 
-    reference_ = std::move(current_reading);
+    reference_ = std::move(current->reading);
     anchor_ = start_clock->anchor;
     last_observed_timestamp_us_ = start_clock->source_timestamp_us;
     last_reading_timestamp_us_ = source_timestamp;
     timeline_floor_qpc_ = baseline_qpc;
-    checkpoint_qpc_ = 0U;
     initialized_ = baseline_qpc != 0U;
     if (!initialized_) {
         reference_.reset();
         return std::unexpected(clock_failure());
     }
 
-    return seed;
-}
-
-native_result<native_history_seed> native_history_cursor_impl::start_composite(
-    const std::uint64_t qpc_frequency,
-    void* current_reading,
-    const std::uint64_t current_timestamp,
-    const std::uint64_t baseline_qpc,
-    const native_history_frame& current_frame) noexcept {
-    last_composite_failure_reason_ = input_fallback_reason::none;
-    static_cast<void>(touch_resolver_.reset());
-
-    if (!current_frame.touch.click_pressed) {
-        const auto resolved = touch_resolver_.observe(current_frame.touch);
-        return native_history_seed{
-            .baseline =
-                input_update{
-                    .state = current_frame.pad,
-                    .source_timestamp_us = current_timestamp,
-                    .observation_qpc = baseline_qpc,
-                },
-            .qpc_frequency = qpc_frequency,
-            .touch = resolved.source,
-            .resolved_touch = resolved,
-        };
-    }
-    if (!touch_context_.first_accepted_timestamp.has_value() || touch_context_.awaiting_release) {
-        last_composite_failure_reason_ = input_fallback_reason::incomplete_replay;
-        return std::unexpected(bootstrap_failure(input_fallback_reason::incomplete_replay));
-    }
-
-    auto reset_point =
-        find_released_reset(current_reading, *touch_context_.first_accepted_timestamp);
-    if (!reset_point.has_value()) {
-        return std::unexpected(reset_point.error());
-    }
-    auto replay = replay_from_reset(std::move(*reset_point), current_reading, current_frame);
-    if (!replay.has_value()) {
-        return std::unexpected(replay.error());
-    }
-
+    const auto touch = composite ? touch_resolver_.snapshot() : input::touch_snapshot{};
     return native_history_seed{
         .baseline =
             input_update{
-                .state = current_frame.pad,
-                .source_timestamp_us = current_timestamp,
+                .state = current->frame.pad,
+                .source_timestamp_us = source_timestamp,
                 .observation_qpc = baseline_qpc,
             },
-        .qpc_frequency = qpc_frequency,
-        .touch = replay->resolved.source,
-        .resolved_touch = replay->resolved,
-        .bootstrap_transitions = replay->transitions,
+        .qpc_frequency = start_clock->qpc_frequency,
+        .touch = touch.source,
+        .resolved_touch = touch,
+        .bootstrap_transitions = bootstrap_transitions_,
     };
 }
 
-native_result<native_history_cursor_impl::bootstrap_reset_point>
-native_history_cursor_impl::find_released_reset(void* current_reading,
-    const std::uint64_t first_accepted_timestamp) noexcept {
-    constexpr std::uint32_t bootstrap_limit = 256U;
+native_result<native_history_cursor_impl::reading_sample> native_history_cursor_impl::read_current(
+    const bool composite) noexcept {
+    const auto current =
+        composite ? api_->current_composite(device_, profile_) : api_->current_pad(device_);
+    reading_reference reading{*api_, current.reading};
+    if (current.kind != native_history_read_kind::reading || reading.get() == nullptr) {
+        const auto cause = current.kind == native_history_read_kind::disconnected
+                               ? native_failure_cause::device_disconnected
+                               : native_failure_cause::no_current_reading;
+        return std::unexpected(native_failure{.cause = cause, .native_code = current.native_code});
+    }
+
+    native_history_frame frame{};
+    if (composite) {
+        const auto sample = read_composite_frame(reading.get());
+        if (!sample.has_value()) {
+            return std::unexpected(bootstrap_failure(sample.error(),
+                native_failure_cause::native_failure,
+                current.native_code));
+        }
+        frame = *sample;
+    } else {
+        auto pad = api_->read_gamepad(reading.get());
+        if (!pad.has_value()) {
+            return std::unexpected(pad.error());
+        }
+        if (!is_valid_gamepad_state(*pad)) {
+            return std::unexpected(native_failure{
+                .cause = native_failure_cause::native_failure,
+                .native_code = current.native_code,
+            });
+        }
+        frame.pad = *pad;
+    }
+
+    return reading_sample{
+        .reading = std::move(reading),
+        .frame = frame,
+        .timestamp = api_->reading_timestamp(current.reading),
+    };
+}
+
+native_result<void> native_history_cursor_impl::restore_start_state(
+    const reading_sample& current) noexcept {
+    const bool composite = profile_.history == input_history_path::composite;
+    static_cast<void>(touch_resolver_.reset());
+    const bool click_held = composite && current.frame.touch.click_pressed;
+    if (!click_held) {
+        static_cast<void>(observe_frame(current.frame));
+        return {};
+    }
+
+    if (!touch_context_.first_accepted_timestamp.has_value() || touch_context_.awaiting_release) {
+        return std::unexpected(bootstrap_failure(input_fallback_reason::incomplete_replay));
+    }
+    const auto first_accepted_timestamp = touch_context_.first_accepted_timestamp;
+    if (is_reset_frame(current.frame, current.timestamp, first_accepted_timestamp)) {
+        static_cast<void>(observe_frame(current.frame));
+        return {};
+    }
+
+    auto anchor = find_released_reset(current, first_accepted_timestamp);
+    if (!anchor.has_value()) {
+        return std::unexpected(anchor.error());
+    }
+    return replay_from_reset(std::move(*anchor), current);
+}
+
+native_result<native_history_cursor_impl::reading_sample>
+native_history_cursor_impl::find_released_reset(const reading_sample& current,
+    const std::optional<std::uint64_t> first_accepted_timestamp) noexcept {
+    const bool composite = profile_.history == input_history_path::composite;
     reading_reference walk_reading;
-    auto* cursor = current_reading;
-    auto newer_timestamp = api_->reading_timestamp(current_reading);
+    auto* cursor = current.reading.get();
+    auto newer_timestamp = current.timestamp;
 
     while (bootstrap_transitions_ < bootstrap_limit) {
-        const auto previous = api_->previous_composite(device_, cursor, profile_);
-        if (previous.kind != native_history_read_kind::reading || previous.reading == nullptr) {
+        const auto previous = composite ? api_->previous_composite(device_, cursor, profile_)
+                                        : api_->previous_pad(device_, cursor);
+        reading_reference candidate{*api_, previous.reading};
+        if (previous.kind != native_history_read_kind::reading || candidate.get() == nullptr) {
             if (previous.kind == native_history_read_kind::disconnected) {
-                last_composite_failure_reason_ = input_fallback_reason::none;
                 return std::unexpected(native_failure{
                     .cause = native_failure_cause::device_disconnected,
                     .native_code = previous.native_code,
@@ -371,34 +356,30 @@ native_history_cursor_impl::find_released_reset(void* current_reading,
                                         previous.kind == native_history_read_kind::no_reading
                                     ? input_fallback_reason::history_lost
                                     : input_fallback_reason::incomplete_replay;
-            last_composite_failure_reason_ = reason;
             return std::unexpected(bootstrap_failure(reason,
                 native_failure_cause::native_failure,
                 previous.native_code));
         }
         ++bootstrap_transitions_;
 
-        reading_reference candidate{*api_, previous.reading};
         if (api_->same_reading(candidate.get(), cursor)) {
-            last_composite_failure_reason_ = input_fallback_reason::incomplete_replay;
             return std::unexpected(bootstrap_failure(input_fallback_reason::incomplete_replay));
         }
         const auto candidate_timestamp = api_->reading_timestamp(candidate.get());
         if (candidate_timestamp > newer_timestamp) {
-            last_composite_failure_reason_ = input_fallback_reason::incomplete_replay;
             return std::unexpected(bootstrap_failure(input_fallback_reason::incomplete_replay,
                 native_failure_cause::clock_discontinuity));
         }
 
-        native_history_frame candidate_frame{};
-        if (!read_composite_frame(candidate.get(), candidate_frame)) {
-            return std::unexpected(bootstrap_failure(last_composite_failure_reason_));
+        const auto frame = read_replay_frame(candidate.get());
+        if (!frame.has_value()) {
+            return std::unexpected(bootstrap_failure(frame.error()));
         }
-        if (!candidate_frame.touch.click_pressed &&
-            candidate_timestamp > first_accepted_timestamp) {
-            return bootstrap_reset_point{
+        if (is_reset_frame(*frame, candidate_timestamp, first_accepted_timestamp)) {
+            return reading_sample{
                 .reading = std::move(candidate),
-                .frame = candidate_frame,
+                .frame = *frame,
+                .timestamp = candidate_timestamp,
             };
         }
 
@@ -407,102 +388,110 @@ native_history_cursor_impl::find_released_reset(void* current_reading,
         cursor = walk_reading.get();
     }
 
-    last_composite_failure_reason_ = input_fallback_reason::bootstrap_budget;
     return std::unexpected(bootstrap_failure(input_fallback_reason::bootstrap_budget));
 }
 
-native_result<native_history_cursor_impl::bootstrap_replay_result>
-native_history_cursor_impl::replay_from_reset(bootstrap_reset_point reset_point,
-    void* current_reading,
-    const native_history_frame& current_frame) noexcept {
-    constexpr std::uint32_t bootstrap_limit = 256U;
-    auto resolved = touch_resolver_.observe(reset_point.frame.touch);
-    if (resolved.click_known_pressed || resolved.source != input::touch_source::none) {
-        last_composite_failure_reason_ = input_fallback_reason::incomplete_replay;
-        return std::unexpected(bootstrap_failure(input_fallback_reason::incomplete_replay));
-    }
+bool native_history_cursor_impl::is_reset_frame(const native_history_frame& frame,
+    const std::uint64_t timestamp,
+    const std::optional<std::uint64_t> first_accepted_timestamp) noexcept {
+    // The whole composite stream needs a released click to restore its latched side.
+    return !frame.touch.click_pressed &&
+           (!first_accepted_timestamp.has_value() || timestamp > *first_accepted_timestamp);
+}
 
-    auto replay_timestamp = api_->reading_timestamp(reset_point.reading.get());
-    for (;;) {
-        if (api_->same_reading(reset_point.reading.get(), current_reading)) {
-            break;
-        }
+native_result<void> native_history_cursor_impl::replay_from_reset(reading_sample anchor,
+    const reading_sample& current) noexcept {
+    static_cast<void>(observe_frame(anchor.frame));
+    while (!api_->same_reading(anchor.reading.get(), current.reading.get())) {
         if (bootstrap_transitions_ >= bootstrap_limit) {
-            last_composite_failure_reason_ = input_fallback_reason::bootstrap_budget;
             return std::unexpected(bootstrap_failure(input_fallback_reason::bootstrap_budget));
         }
+        auto next = read_next_bootstrap(anchor, current);
+        if (!next.has_value()) {
+            return std::unexpected(next.error());
+        }
+        static_cast<void>(observe_frame(next->frame));
+        anchor = std::move(*next);
+    }
+    return {};
+}
 
-        const auto next = api_->next_composite(device_, reset_point.reading.get(), profile_);
-        if (next.kind != native_history_read_kind::reading || next.reading == nullptr) {
-            if (next.kind == native_history_read_kind::disconnected) {
-                last_composite_failure_reason_ = input_fallback_reason::none;
-                return std::unexpected(native_failure{
-                    .cause = native_failure_cause::device_disconnected,
-                    .native_code = next.native_code,
-                });
-            }
-            last_composite_failure_reason_ = input_fallback_reason::incomplete_replay;
-            return std::unexpected(bootstrap_failure(input_fallback_reason::incomplete_replay,
-                native_failure_cause::native_failure,
-                next.native_code));
+native_result<native_history_cursor_impl::reading_sample>
+native_history_cursor_impl::read_next_bootstrap(const reading_sample& previous,
+    const reading_sample& current) noexcept {
+    const bool composite = profile_.history == input_history_path::composite;
+    auto* const anchor = previous.reading.get();
+    const auto next = composite ? api_->next_composite(device_, anchor, profile_)
+                                : api_->next_pad(device_, anchor);
+    reading_reference reading{*api_, next.reading};
+    if (next.kind != native_history_read_kind::reading || reading.get() == nullptr) {
+        if (next.kind == native_history_read_kind::disconnected) {
+            return std::unexpected(native_failure{
+                .cause = native_failure_cause::device_disconnected,
+                .native_code = next.native_code,
+            });
         }
-        ++bootstrap_transitions_;
-        reading_reference next_reading{*api_, next.reading};
-        if (api_->same_reading(reset_point.reading.get(), next_reading.get())) {
-            last_composite_failure_reason_ = input_fallback_reason::incomplete_replay;
-            return std::unexpected(bootstrap_failure(input_fallback_reason::incomplete_replay));
-        }
-        const auto next_timestamp = api_->reading_timestamp(next_reading.get());
-        if (next_timestamp < replay_timestamp) {
-            last_composite_failure_reason_ = input_fallback_reason::incomplete_replay;
-            return std::unexpected(bootstrap_failure(input_fallback_reason::incomplete_replay,
-                native_failure_cause::clock_discontinuity));
-        }
-
-        native_history_frame frame{};
-        if (!read_composite_frame(next_reading.get(), frame)) {
-            return std::unexpected(bootstrap_failure(last_composite_failure_reason_));
-        }
-        resolved = touch_resolver_.observe(frame.touch);
-        if (api_->same_reading(next_reading.get(), current_reading) &&
-            frame.touch.click_pressed != current_frame.touch.click_pressed) {
-            last_composite_failure_reason_ = input_fallback_reason::incomplete_replay;
-            return std::unexpected(bootstrap_failure(input_fallback_reason::incomplete_replay));
-        }
-
-        replay_timestamp = next_timestamp;
-        reset_point.reading.reset();
-        reset_point.reading = std::move(next_reading);
+        return std::unexpected(bootstrap_failure(input_fallback_reason::incomplete_replay,
+            native_failure_cause::native_failure,
+            next.native_code));
+    }
+    ++bootstrap_transitions_;
+    if (api_->same_reading(anchor, reading.get())) {
+        return std::unexpected(bootstrap_failure(input_fallback_reason::incomplete_replay));
+    }
+    const bool at_current = api_->same_reading(reading.get(), current.reading.get());
+    const auto timestamp = at_current ? current.timestamp : api_->reading_timestamp(reading.get());
+    if (timestamp < previous.timestamp || timestamp > current.timestamp) {
+        return std::unexpected(bootstrap_failure(input_fallback_reason::incomplete_replay,
+            native_failure_cause::clock_discontinuity));
     }
 
-    return bootstrap_replay_result{
-        .resolved = resolved,
-        .transitions = bootstrap_transitions_,
+    // The current reading is already decoded. Reuse it so the seed and replay share one frame.
+    const auto frame = at_current ? current.frame : read_replay_frame(reading.get());
+    if (!frame.has_value()) {
+        return std::unexpected(bootstrap_failure(frame.error()));
+    }
+    return reading_sample{
+        .reading = std::move(reading),
+        .frame = *frame,
+        .timestamp = timestamp,
     };
 }
 
-bool native_history_cursor_impl::read_composite_frame(void* reading,
-    native_history_frame& frame) noexcept {
-    auto result = api_->read_composite(reading, profile_);
-    if (!result.has_value()) {
-        last_composite_failure_reason_ = input_fallback_reason::incoherent_reading;
-        return false;
-    }
-    if (!is_valid_gamepad_state(result->pad)) {
-        last_composite_failure_reason_ = input_fallback_reason::incoherent_reading;
-        return false;
+std::expected<native_history_frame, input_fallback_reason>
+native_history_cursor_impl::read_composite_frame(void* reading) const noexcept {
+    const auto result = api_->read_composite(reading, profile_);
+    if (!result.has_value() || !is_valid_gamepad_state(result->pad)) {
+        return std::unexpected(input_fallback_reason::incoherent_reading);
     }
     if (result->touch.click_status != input::observation_status::observed) {
-        last_composite_failure_reason_ = input_fallback_reason::missing_click;
-        return false;
+        return std::unexpected(input_fallback_reason::missing_click);
     }
     if (!result->touch.same_reading ||
         result->touch.source_timestamp != api_->reading_timestamp(reading)) {
-        last_composite_failure_reason_ = input_fallback_reason::incoherent_reading;
-        return false;
+        return std::unexpected(input_fallback_reason::incoherent_reading);
     }
-    frame = *result;
-    return true;
+    return *result;
+}
+
+std::expected<native_history_frame, input_fallback_reason>
+native_history_cursor_impl::read_replay_frame(void* reading) const noexcept {
+    if (profile_.history == input_history_path::composite) {
+        return read_composite_frame(reading);
+    }
+    const auto pad = api_->read_gamepad(reading);
+    if (!pad.has_value() || !is_valid_gamepad_state(*pad)) {
+        return std::unexpected(input_fallback_reason::incoherent_reading);
+    }
+    return native_history_frame{.pad = *pad};
+}
+
+input::touch_snapshot native_history_cursor_impl::observe_frame(
+    const native_history_frame& frame) noexcept {
+    const auto touch = profile_.history == input_history_path::composite
+                           ? touch_resolver_.observe(frame.touch)
+                           : input::touch_snapshot{};
+    return touch;
 }
 
 native_history_step native_history_cursor_impl::failure_step(native_history_read read) noexcept {
@@ -592,21 +581,17 @@ native_history_step native_history_cursor_impl::process_next_reading(
         return clock_discontinuity();
     }
 
-    gamepad_state state{};
-    input::touch_snapshot resolved_touch{};
-    input_fallback_reason fallback_reason{input_fallback_reason::none};
+    native_history_frame frame{};
     if (composite) {
-        native_history_frame frame{};
-        if (!read_composite_frame(reading.get(), frame)) {
+        const auto sample = read_composite_frame(reading.get());
+        if (!sample.has_value()) {
             return native_history_step{
                 .kind = native_history_step_kind::incomplete_replay,
                 .native_code = read.native_code,
-                .fallback_reason = last_composite_failure_reason_,
+                .fallback_reason = sample.error(),
             };
         }
-        state = frame.pad;
-        resolved_touch = touch_resolver_.observe(frame.touch);
-        fallback_reason = touch_fallback_reason(resolved_touch);
+        frame = *sample;
     } else {
         auto pad = api_->read_gamepad(reading.get());
         if (!pad.has_value() || !is_valid_gamepad_state(*pad)) {
@@ -618,8 +603,9 @@ native_history_step native_history_cursor_impl::process_next_reading(
                 .native_code = failure.native_code,
             };
         }
-        state = *pad;
+        frame.pad = *pad;
     }
+    const auto resolved_touch = observe_frame(frame);
 
     last_reading_timestamp_us_ = source_timestamp;
     timeline_floor_qpc_ = mapped->qpc;
@@ -628,14 +614,14 @@ native_history_step native_history_cursor_impl::process_next_reading(
         .kind = native_history_step_kind::reading,
         .reading =
             input_update{
-                .state = state,
+                .state = frame.pad,
                 .source_timestamp_us = source_timestamp,
                 .observation_qpc = mapped->qpc,
             },
         .checkpoint_qpc = checkpoint_qpc_,
         .touch = resolved_touch.source,
         .resolved_touch = resolved_touch,
-        .fallback_reason = fallback_reason,
+        .fallback_reason = touch_fallback_reason(resolved_touch),
     };
 }
 

@@ -164,16 +164,17 @@ void gameinput_runtime::implementation::process_admission(owner_identity identit
 
     facts_attempted[index] = true;
     auto observed_facts = native->facts(device);
-    const auto input_profile = input_program.has_touch_routes()
-                                   ? native->describe_input(device)
-                                   : gameinput_detail::native_input_profile{};
+    const auto input_profile =
+        (input_program.has_touch_routes() || input_program.uses_touchpad_contacts())
+            ? native->describe_input(device)
+            : gameinput_detail::native_input_profile{};
     std::unique_ptr<source_lifetime> candidate;
     try {
         candidate = std::make_unique<gameinput_detail::publication_source>(
             gameinput_detail::publication_epoch_seed{},
             input_program,
             input_profile,
-            keyboard_sink);
+            system_input_sink);
     } catch (const std::bad_alloc&) {
         retry_admission(identity, now);
         return;
@@ -217,6 +218,13 @@ void gameinput_runtime::implementation::process_admission(owner_identity identit
         auto& owner = owners[index];
         if (owner.generation == generation && owner.state == owner_phase::active) {
             owner.reading_context.input_profile = input_profile;
+            const bool capture_contacts =
+                input_program.uses_touchpad_contacts() && input_profile.pointer_capable();
+            owner.reading_context.capture_pointer_contacts = capture_contacts;
+            owner.reading_context.capture_touch_click =
+                input_profile.touch_enabled() &&
+                (input_program.has_touch_routes() ||
+                    (capture_contacts && input_program.needs_gesture_click_observation()));
         }
     }
 
@@ -253,7 +261,7 @@ gameinput_runtime::implementation::attach_admitted_owner(owner_identity identity
 
     owner.target = target;
     owner.source = source;
-    source->set_keyboard_connection(target.connection.value);
+    source->set_system_input_connection(target.connection.value);
     owner.reader = reader;
     owner.residency = std::move(residency);
     owner.state = owner_phase::active;

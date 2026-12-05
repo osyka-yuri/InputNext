@@ -114,16 +114,17 @@ std::unique_ptr<native_session> native_session::implementation::prepare(
 
     auto state = std::make_unique<implementation>(dependencies.identity);
     state->qpc_frequency = query_qpc_frequency();
-    if (dependencies.profile_settings.input.has_keyboard_routes()) {
+    if (dependencies.profile_settings.input.has_system_routes() ||
+        dependencies.profile_settings.input.uses_touchpad_contacts()) {
         try {
-            state->keyboard_bridge = keyboard::bridge::create(
-                dependencies.runtime_library.parent_path() / L"inputnext-keyboard.exe",
+            state->system_input_bridge = system_input::bridge::create(
+                dependencies.runtime_library.parent_path() / L"inputnext-delivery.exe",
                 dependencies.profile_settings.input);
-            if (state->keyboard_bridge == nullptr) {
-                OutputDebugStringA("InputNext keyboard: bridge preparation failed\n");
+            if (state->system_input_bridge == nullptr) {
+                OutputDebugStringA("InputNext system input: bridge preparation failed\n");
             }
         } catch (...) {
-            OutputDebugStringA("InputNext keyboard: companion path preparation failed\n");
+            OutputDebugStringA("InputNext system input: companion path preparation failed\n");
         }
     }
     state->runtime = gameinput_detail::runtime_factory::create(state->registry,
@@ -131,7 +132,7 @@ std::unique_ptr<native_session> native_session::implementation::prepare(
         std::move(dependencies.native),
         std::move(dependencies.metadata),
         dependencies.profile_settings.input,
-        state->keyboard_bridge.get());
+        state->system_input_bridge.get());
 
     auto runtime_access = gameinput_detail::runtime_output_access::create(*state->runtime);
     if (!runtime_access.has_value()) {

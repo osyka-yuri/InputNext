@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gameinput/input_profile.hpp"
+#include "input/pointer_tracker.hpp"
 #include "input/touch_resolver.hpp"
 
 #include <GameInput.h>
@@ -12,38 +13,42 @@ namespace inputnext::gameinput_detail {
 
 namespace touch_reading_detail {
 
-inline void read_surface_contacts(GameInput::v4::IGameInputReading& reading,
-    const native_input_profile& profile,
-    input::touch_observation& touch) noexcept {
+[[nodiscard]] inline input::pointer_contacts_observation read_surface_contacts(
+    GameInput::v4::IGameInputReading& reading,
+    const native_input_profile& profile) noexcept {
+    input::pointer_contacts_observation contacts{};
+    contacts.source_timestamp = reading.GetTimestamp();
     if (profile.surface_width == 0U || profile.surface_height == 0U) {
-        return;
+        return contacts;
     }
-    std::array<GameInput::v4::GameInputTouchContact, 2U> contacts{};
+    contacts.surface_width = static_cast<double>(profile.surface_width);
+    contacts.surface_height = static_cast<double>(profile.surface_height);
+    std::array<GameInput::v4::GameInputTouchContact, 2U> native_contacts{};
     const auto count = reading.GetTouchContactCount(profile.surface_index);
-    if (count > contacts.size() || reading.GetTouchSurfaceState(profile.surface_index,
-                                       count,
-                                       count == 0U ? nullptr : contacts.data()) != count) {
-        return;
+    if (count > native_contacts.size() ||
+        reading.GetTouchSurfaceState(profile.surface_index,
+            count,
+            count == 0U ? nullptr : native_contacts.data()) != count) {
+        return contacts;
     }
-
-    touch.contacts_status = input::observation_status::observed;
-    touch.contacts_complete = true;
-    touch.surface_width = static_cast<double>(profile.surface_width);
-    touch.surface_height = static_cast<double>(profile.surface_height);
-    touch.contact_count = count;
+    contacts.status = input::observation_status::observed;
+    contacts.complete = true;
+    contacts.contact_count = count;
     for (std::uint32_t index = 0U; index < count; ++index) {
-        touch.contacts[index] = input::touch_contact{
-            .id = contacts[index].contactId,
-            .x = static_cast<double>(contacts[index].padX),
-            .y = static_cast<double>(contacts[index].padY),
+        contacts.contacts[index] = input::touch_contact{
+            .id = native_contacts[index].contactId,
+            .x = static_cast<double>(native_contacts[index].padX),
+            .y = static_cast<double>(native_contacts[index].padY),
             .active = true,
         };
     }
+    return contacts;
 }
 
 inline void read_coordinates(GameInput::v4::IGameInputReading& reading,
     const native_input_profile& profile,
-    input::touch_observation& touch) noexcept {
+    input::touch_observation& touch,
+    const input::pointer_contacts_observation* pointer_contacts) noexcept {
     if (profile.coordinates == touch_coordinate_source::none) {
         touch.contacts_status = input::observation_status::unsupported;
         return;
@@ -53,7 +58,14 @@ inline void read_coordinates(GameInput::v4::IGameInputReading& reading,
         touch.contacts_status = input::observation_status::not_applicable;
         return;
     }
-    read_surface_contacts(reading, profile, touch);
+    const auto contacts =
+        pointer_contacts != nullptr ? *pointer_contacts : read_surface_contacts(reading, profile);
+    touch.contacts_status = contacts.status;
+    touch.contacts_complete = contacts.complete;
+    touch.surface_width = contacts.surface_width;
+    touch.surface_height = contacts.surface_height;
+    touch.contacts = contacts.contacts;
+    touch.contact_count = contacts.contact_count;
 }
 
 } // namespace touch_reading_detail
@@ -62,7 +74,8 @@ inline void read_coordinates(GameInput::v4::IGameInputReading& reading,
 // optional coordinates do not invalidate an otherwise observed mechanical click.
 [[nodiscard]] inline input::touch_observation read_touch_observation(
     GameInput::v4::IGameInputReading& reading,
-    const native_input_profile& profile) noexcept {
+    const native_input_profile& profile,
+    const input::pointer_contacts_observation* pointer_contacts = nullptr) noexcept {
     constexpr std::uint32_t button_capacity = 64U;
 
     input::touch_observation touch{};
@@ -95,7 +108,7 @@ inline void read_coordinates(GameInput::v4::IGameInputReading& reading,
     touch.click_pressed = button_states[profile.click_button];
     touch.same_reading = true;
     touch.source_timestamp = reading.GetTimestamp();
-    touch_reading_detail::read_coordinates(reading, profile, touch);
+    touch_reading_detail::read_coordinates(reading, profile, touch, pointer_contacts);
     return touch;
 }
 

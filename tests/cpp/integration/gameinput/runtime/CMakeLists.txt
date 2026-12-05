@@ -1,6 +1,6 @@
 add_executable(inputnext_gameinput_runtime_tests
     device_lifecycle_tests.cpp
-    runtime_keyboard_tests.cpp
+    system_input_tests.cpp
     metadata_tests.cpp
     output_tests.cpp
     raw_output_tests.cpp

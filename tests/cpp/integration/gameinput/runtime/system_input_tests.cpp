@@ -1,0 +1,352 @@
+#include "test_support.hpp"
+
+#include "gameinput/input_profile.hpp"
+#include "gameinput/native/port.hpp"
+#include "gameinput/reading_parts.hpp"
+#include "input/pointer_tracker.hpp"
+#include "input/program.hpp"
+#include "input/system_bindings.hpp"
+#include "input/system_input_events.hpp"
+#include "input/touch_resolver.hpp"
+#include "support/gameinput/system_input_test_support.hpp"
+#include <inputnext/device_identity.hpp>
+#include <inputnext/device_metadata.hpp>
+#include <inputnext/gameinput_runtime.hpp>
+#include <inputnext/gamepad_state.hpp>
+
+#include <catch2/catch_message.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+
+namespace {
+
+using namespace inputnext;
+using namespace inputnext::gameinput_detail;
+using namespace inputnext::gameinput_test_support;
+
+constexpr std::uint64_t face_bottom_binding_bit{1U};
+
+enum class pointer_mode : std::uint8_t { cursor, swipe, scroll };
+
+TEST_CASE("gameinput.runtime.system_input_grant_forces_fresh_quiet_baseline_and_tracks_live_edges",
+    "[gameinput][runtime][keyboard][integration]") {
+    recording_system_input_sink sink{7U};
+    runtime_fixture fixture{keyboard_face_bottom_program(), &sink};
+    REQUIRE(fixture.start().has_value());
+    const auto device = handle(fixture.device_memory[0U]);
+    fixture.native->set_history_source_timestamp(1'000U);
+    fixture.native->set_current(device,
+        native_reading_lane::gamepad,
+        pad_parts(test_pad(static_cast<button_mask>(gamepad_button::south)), 400U, 4'000U));
+    fixture.connect(device);
+    fixture.maintain();
+
+    REQUIRE(fixture.connection_count() == 1U);
+    REQUIRE(sink.frame_count == 1U);
+    CHECK(sink.frames[0U].kind == system_input::frame_kind::baseline);
+    CHECK(sink.frames[0U].generation == 7U);
+    CHECK(sink.frames[0U].connection == fixture.connection().target.connection.value);
+    CHECK(sink.frames[0U].active == 0U);
+    const auto ordinary = fixture.connection().reader.read();
+    REQUIRE(ordinary.has_value());
+    CHECK(ordinary->sample.revision == 1U);
+
+    fixture.native->publish(device, pad_parts(test_pad(0U), 1'001U, 4'001U));
+    CHECK(sink.frame_count == 1U);
+    fixture.native->publish(device,
+        pad_parts(test_pad(static_cast<button_mask>(gamepad_button::south)), 1'002U, 4'002U));
+    REQUIRE(sink.frame_count == 2U);
+    CHECK(sink.frames[sink.frame_count - 1U].kind == system_input::frame_kind::observation);
+    CHECK(sink.frames[sink.frame_count - 1U].active == face_bottom_binding_bit);
+    fixture.native->publish(device, pad_parts(test_pad(0U), 1'003U, 4'003U));
+    REQUIRE(sink.frame_count == 3U);
+    CHECK(sink.frames[sink.frame_count - 1U].active == 0U);
+
+    sink.generation = 0U;
+    fixture.runtime->maintain(fixture.now + std::chrono::milliseconds{4});
+    sink.generation = 8U;
+    fixture.native->set_history_source_timestamp(1'100U);
+    fixture.runtime->maintain(fixture.now + std::chrono::milliseconds{8});
+    REQUIRE(sink.frame_count == 4U);
+    CHECK(sink.frames[sink.frame_count - 1U].kind == system_input::frame_kind::baseline);
+    CHECK(sink.frames[sink.frame_count - 1U].generation == 8U);
+    CHECK(sink.reset_count == 0U);
+
+    fixture.native->emit(device, native_device_event::disconnected);
+    fixture.runtime->maintain(fixture.now + std::chrono::milliseconds{12});
+    REQUIRE(sink.frame_count == 5U);
+    CHECK(sink.frames[sink.frame_count - 1U].kind == system_input::frame_kind::retire);
+    CHECK(sink.frames[sink.frame_count - 1U].generation == 8U);
+}
+
+TEST_CASE("gameinput.runtime.keyboard_polling_fallback_observes_release_after_baseline",
+    "[gameinput][runtime][keyboard][integration]") {
+    recording_system_input_sink sink{7U};
+    runtime_fixture fixture{keyboard_face_bottom_program(), &sink};
+    REQUIRE(fixture.start().has_value());
+    const auto device = handle(fixture.device_memory[0U]);
+    fixture.native->set_history_source_timestamp(1'000U);
+    fixture.native->set_current(device,
+        native_reading_lane::gamepad,
+        pad_parts(test_pad(static_cast<button_mask>(gamepad_button::south)), 400U, 4'000U));
+    fixture.native->fail_next_reading_registrations(1U);
+    fixture.connect(device);
+    fixture.maintain();
+
+    REQUIRE(sink.frame_count == 1U);
+    CHECK(sink.frames[sink.frame_count - 1U].kind == system_input::frame_kind::baseline);
+    CHECK(fixture.connection().health == connection_health::polling_fallback);
+
+    fixture.native->set_current(device,
+        native_reading_lane::gamepad,
+        pad_parts(test_pad(0U), 1'001U, 4'001U));
+    fixture.runtime->maintain(fixture.now);
+    CHECK(sink.frame_count == 1U);
+
+    fixture.native->set_current(device,
+        native_reading_lane::gamepad,
+        pad_parts(test_pad(static_cast<button_mask>(gamepad_button::south)), 1'002U, 4'002U));
+    fixture.runtime->maintain(fixture.now + std::chrono::milliseconds{4});
+    REQUIRE(sink.frame_count == 2U);
+    CHECK(sink.frames[sink.frame_count - 1U].kind == system_input::frame_kind::observation);
+    CHECK(sink.frames[sink.frame_count - 1U].active == face_bottom_binding_bit);
+}
+
+TEST_CASE("gameinput.runtime.pointer_skips_partial_registration_and_rearms_after_owner_retirement",
+    "[gameinput][runtime][pointer][integration]") {
+    const auto mode = GENERATE(pointer_mode::cursor, pointer_mode::swipe, pointer_mode::scroll);
+    CAPTURE(mode);
+    input::program_builder builder{input::program::identity()};
+    switch (mode) {
+    case pointer_mode::cursor:
+        builder.set_touchpad_cursor_enabled(true);
+        break;
+    case pointer_mode::swipe:
+        REQUIRE(builder.set(input::source::swipe_right,
+            input::route{.kind = input::target_kind::mouse, .mouse = input::mouse_button::middle}));
+        break;
+    case pointer_mode::scroll:
+        builder.set_touchpad_scroll_enabled(true);
+        break;
+    }
+    const auto program = builder.build();
+    REQUIRE(program.has_value());
+    recording_system_input_sink sink{7U};
+    runtime_fixture fixture{program.value_or(input::program::identity()), &sink};
+    REQUIRE(fixture.start().has_value());
+    const auto first = handle(fixture.device_memory[0U]);
+    const auto second = handle(fixture.device_memory[1U]);
+    const native_input_profile profile{
+        .history = input_history_path::composite,
+        .reason = input_fallback_reason::none,
+        .callback_coherent = true,
+        .coordinates = touch_coordinate_source::surface,
+        .surface_width = 1920U,
+        .surface_height = 1080U,
+        .transport = physical_transport::usb,
+    };
+    fixture.native->set_history_source_timestamp(1'000U);
+    fixture.native->fail_next_reading_registration_with_partial_token();
+    fixture.native->set_input_profile(first, profile);
+    fixture.native->set_input_profile(second, profile);
+    for (const auto device : {first, second}) {
+        fixture.native->set_current(device,
+            native_reading_lane::gamepad,
+            pad_parts(test_pad(0U), 400U, 4'000U));
+    }
+    fixture.connect(first);
+    fixture.maintain();
+    REQUIRE(fixture.native->has_active_reading(first));
+    const auto first_id = fixture.connection().target.connection;
+    fixture.connect(second);
+    fixture.maintain();
+    REQUIRE(fixture.connection_count() == 2U);
+    const auto second_id = fixture.connection(1U).target.connection;
+    REQUIRE(second_id.value > first_id.value);
+
+    const auto neutral = [](std::uint64_t timestamp) {
+        return reading_parts{
+            .source_timestamp_us = timestamp,
+            .observation_qpc = timestamp * 4U,
+            .touch = input::touch_observation{.click_status = input::observation_status::observed,
+                .same_reading = true,
+                .source_timestamp = timestamp},
+            .pointer_contacts =
+                input::pointer_contacts_observation{
+                    .status = input::observation_status::observed,
+                    .complete = true,
+                    .surface_width = 1920.0,
+                    .surface_height = 1080.0,
+                    .source_timestamp = timestamp,
+                },
+        };
+    };
+    const auto stroke = [&neutral, mode](std::uint64_t timestamp, double position_x) {
+        auto parts = neutral(timestamp);
+        parts.pointer_contacts->contacts[0U] =
+            input::touch_contact{.id = 1U, .x = position_x, .y = 400.0, .active = true};
+        parts.pointer_contacts->contact_count = 1U;
+        if (mode == pointer_mode::scroll) {
+            parts.pointer_contacts->contacts[1U] =
+                input::touch_contact{.id = 2U, .x = position_x + 220.0, .y = 410.0, .active = true};
+            parts.pointer_contacts->contact_count = 2U;
+        }
+        return parts;
+    };
+    const auto publish_stroke = [&](const native_device_handle device, const std::uint64_t start) {
+        fixture.native->publish(device, stroke(start, 400.0));
+        fixture.native->publish(device,
+            stroke(start + 1U, mode == pointer_mode::scroll ? 740.0 : 520.0));
+        fixture.native->publish(device, neutral(start + 2U));
+    };
+    const auto check_selected_stroke = [&](const native_device_handle device,
+                                           const std::uint64_t start,
+                                           const connection_id connection) {
+        const auto before = sink.frame_count;
+        publish_stroke(device, start);
+        REQUIRE(sink.frame_count == before + 1U);
+        const auto& action = sink.frames[before];
+        CHECK(action.connection == connection.value);
+        switch (mode) {
+        case pointer_mode::swipe:
+            CHECK(action.kind == system_input::frame_kind::observation);
+            CHECK(action.gesture == input::system_binding_kind::swipe_right);
+            CHECK(action.tap_token == 0U);
+            CHECK(action.observation_qpc == (start + 2U) * 4U);
+            break;
+        case pointer_mode::cursor:
+            CHECK(action.kind == system_input::frame_kind::move);
+            CHECK(action.dx == 120);
+            CHECK(action.dy == 0);
+            CHECK(action.observation_qpc == start * 4U);
+            break;
+        case pointer_mode::scroll:
+            CHECK(action.kind == system_input::frame_kind::scroll);
+            CHECK(action.axis == system_input::wheel_axis::horizontal);
+            CHECK(action.scroll_steps == -1);
+            CHECK(action.observation_qpc == start * 4U);
+            break;
+        }
+    };
+    const auto baselines = sink.frame_count;
+    fixture.native->publish(first, neutral(1'001U));
+    CHECK(sink.frame_count == baselines);
+    fixture.native->publish(second, neutral(1'001U));
+    REQUIRE(sink.frame_count == baselines + 1U);
+    CHECK(sink.frames[baselines].kind == system_input::frame_kind::pointer_ready);
+    CHECK(sink.frames[baselines].connection == second_id.value);
+
+    publish_stroke(first, 1'002U);
+    CHECK(sink.frame_count == baselines + 1U);
+    check_selected_stroke(second, 1'002U, second_id);
+
+    fixture.native->emit(second, native_device_event::disconnected);
+    fixture.native->set_history_source_timestamp(2'000U);
+    fixture.now += std::chrono::seconds{1};
+    fixture.maintain();
+    fixture.now += std::chrono::seconds{1};
+    fixture.maintain();
+    REQUIRE(fixture.native->has_active_reading(first));
+    fixture.maintain();
+    REQUIRE(sink.frame_count == baselines + 4U);
+    CHECK(sink.frames[baselines + 2U].kind == system_input::frame_kind::pointer_lost);
+    CHECK(sink.frames[baselines + 3U].kind == system_input::frame_kind::retire);
+    CHECK(sink.frames[baselines + 3U].connection == second_id.value);
+
+    fixture.native->publish(first, neutral(1'999U));
+    CHECK(sink.frame_count == baselines + 4U);
+    fixture.native->publish(first, neutral(2'001U));
+    REQUIRE(sink.frame_count == baselines + 5U);
+    CHECK(sink.frames[baselines + 4U].kind == system_input::frame_kind::pointer_ready);
+    CHECK(sink.frames[baselines + 4U].connection == first_id.value);
+    check_selected_stroke(first, 2'002U, first_id);
+}
+
+TEST_CASE("gameinput.runtime.pointer_reselects_lowest_owner_on_direct_generation_change",
+    "[gameinput][runtime][pointer][integration]") {
+    input::program_builder builder{input::program::identity()};
+    builder.set_touchpad_cursor_enabled(true);
+    const auto program = builder.build();
+    REQUIRE(program.has_value());
+    recording_system_input_sink sink{7U};
+    runtime_fixture fixture{program.value_or(input::program::identity()), &sink};
+    REQUIRE(fixture.start().has_value());
+    const auto first = handle(fixture.device_memory[0U]);
+    const auto second = handle(fixture.device_memory[1U]);
+    const native_input_profile profile{
+        .history = input_history_path::composite,
+        .reason = input_fallback_reason::none,
+        .callback_coherent = true,
+        .coordinates = touch_coordinate_source::surface,
+        .surface_width = 1920U,
+        .surface_height = 1080U,
+        .transport = physical_transport::usb,
+    };
+    fixture.native->set_history_source_timestamp(1'000U);
+    fixture.native->fail_next_reading_registration_with_partial_token();
+    fixture.native->set_input_profile(first, profile);
+    fixture.native->set_input_profile(second, profile);
+    for (const auto device : {first, second}) {
+        fixture.native->set_current(device,
+            native_reading_lane::gamepad,
+            pad_parts(test_pad(0U), 400U, 4'000U));
+    }
+    fixture.connect(first);
+    fixture.maintain();
+    const auto first_id = fixture.connection().target.connection.value;
+    fixture.connect(second);
+    fixture.maintain();
+    REQUIRE(fixture.connection_count() == 2U);
+
+    const auto neutral = [](const std::uint64_t timestamp) {
+        return reading_parts{
+            .source_timestamp_us = timestamp,
+            .observation_qpc = timestamp * 4U,
+            .pointer_contacts =
+                input::pointer_contacts_observation{
+                    .status = input::observation_status::observed,
+                    .complete = true,
+                    .surface_width = 1920.0,
+                    .surface_height = 1080.0,
+                    .source_timestamp = timestamp,
+                },
+        };
+    };
+
+    const auto initial_frames = sink.frame_count;
+    fixture.native->publish(first, neutral(1'001U));
+    CHECK(sink.frame_count == initial_frames);
+    fixture.native->publish(second, neutral(1'001U));
+    REQUIRE(sink.frame_count == initial_frames + 1U);
+    CHECK(sink.frames[initial_frames].kind == system_input::frame_kind::pointer_ready);
+    const auto second_id = sink.frames[initial_frames].connection;
+    CHECK(second_id > first_id);
+
+    // The low-ID source becomes eligible again, but the current grant keeps its owner pinned.
+    fixture.now += std::chrono::seconds{1};
+    fixture.maintain();
+    fixture.now += std::chrono::seconds{1};
+    fixture.maintain();
+    CHECK(fixture.native->reading_registration_attempts == 3U);
+    REQUIRE(fixture.native->has_active_reading(first));
+    const auto same_grant_frames = sink.frame_count;
+    fixture.native->publish(first, neutral(1'002U));
+    CHECK(sink.frame_count == same_grant_frames);
+
+    // Skip grant zero: the first observed generation change must select the lower ID.
+    sink.generation = 8U;
+    fixture.native->set_history_source_timestamp(2'000U);
+    fixture.maintain();
+    const auto new_generation_frames = sink.frame_count;
+    fixture.native->publish(first, neutral(2'001U));
+    REQUIRE(sink.frame_count == new_generation_frames + 1U);
+    CHECK(sink.frames[new_generation_frames].kind == system_input::frame_kind::pointer_ready);
+    CHECK(sink.frames[new_generation_frames].connection == first_id);
+}
+
+} // namespace

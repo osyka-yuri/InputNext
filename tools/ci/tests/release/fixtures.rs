@@ -379,7 +379,7 @@ pub(super) fn runtime_required_files() -> &'static [&'static str] {
         "bin/xinput1_4.dll",
         "bin/xinput9_1_0.dll",
         "bin/dinput8.dll",
-        "bin/inputnext-keyboard.exe",
+        "bin/inputnext-delivery.exe",
         "bin/GameInputRedist.dll",
         "bin/GameInputRawInputProxy.exe",
         "LICENSE",

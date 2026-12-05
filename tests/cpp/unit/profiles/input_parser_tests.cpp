@@ -1,4 +1,6 @@
 #include "input/program.hpp"
+#include "input/system_bindings.hpp"
+#include "input_parser_test_support.hpp"
 #include "profiles/parser.hpp"
 
 #include "values/required_value.hpp"
@@ -8,7 +10,6 @@
 #include <inputnext/gamepad_state.hpp>
 #include <inputnext/output.hpp>
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <limits>
@@ -19,27 +20,52 @@
 using namespace inputnext;
 using namespace inputnext::input;
 using namespace inputnext::profiles;
+using inputnext::profiles_test_support::has_diagnostic;
+using inputnext::profiles_test_support::project;
 using inputnext::test::required_value;
 
-namespace {
+TEST_CASE("profiles.input_compiles_legacy_keyboard_routes_into_the_action_catalogue",
+    "[unit][profiles]") {
+    const auto parsed = parse_profile(R"(
+[input]
+layout = "xbox"
+remap = [
+    { from = "face_bottom", to = { key = "f5" } },
+    { from = "left_trigger", to = { key = "left_ctrl" }, threshold = 0.75 },
+    { from = "touchpad_left", to = { key = "right" } },
+]
+)");
+    REQUIRE(parsed.has_value());
+    REQUIRE(parsed->diagnostics.empty());
 
-[[nodiscard]] gamepad_state project(const parsed_profile& parsed,
-    const button_mask buttons,
-    const touch_source touch = touch_source::none,
-    const float left_trigger = 0.0F) {
+    const auto& mappings = parsed->settings.input;
+    REQUIRE(mappings.system_bindings().size() == 3U);
+    REQUIRE(mappings.system_actions().size() == 3U);
+    CHECK(mappings.has_system_routes());
+
+    const auto action_for = [&mappings](const source input) {
+        const auto id = mappings.system_binding_id(input);
+        if (!id.has_value()) {
+            return system_action{};
+        }
+        const auto& binding = mappings.system_bindings()[*id];
+        return mappings.system_actions()[binding.first];
+    };
+    CHECK(action_for(source::face_bottom).kind == system_action_kind::key);
+    CHECK(action_for(source::face_bottom).value == 0x3fU);
+    CHECK(action_for(source::left_trigger).value == 0x1dU);
+    CHECK(action_for(source::touch_left).value == 0xe04dU);
+    CHECK(mappings.rule_for(source::left_trigger).threshold == 0.75);
+
     physical_frame frame;
-    frame.pad.buttons = buttons;
-    frame.pad.left_trigger = left_trigger;
-    frame.touch = touch;
-    return inputnext::input::project(frame, parsed.settings.input);
+    frame.pad.buttons = static_cast<button_mask>(gamepad_button::south);
+    frame.pad.left_trigger = 0.75F;
+    frame.touch = touch_source::left;
+    CHECK(system_source_active(frame, source::face_bottom, mappings));
+    CHECK(system_source_active(frame, source::left_trigger, mappings));
+    CHECK(system_source_active(frame, source::touch_left, mappings));
+    CHECK(input::project(frame, mappings).buttons == 0U);
 }
-
-[[nodiscard]] bool has_diagnostic(const parsed_profile& parsed, const std::string_view text) {
-    return std::ranges::any_of(parsed.diagnostics,
-        [text](const diagnostic& item) { return item.message.contains(text); });
-}
-
-} // namespace
 
 TEST_CASE("profiles.input_defaults_keep_standard_routes_and_touch_mappings", "[unit][profiles]") {
     auto parsed = parse_profile("");
@@ -55,51 +81,6 @@ TEST_CASE("profiles.input_defaults_keep_standard_routes_and_touch_mappings", "[u
     CHECK((state.buttons & static_cast<button_mask>(gamepad_button::menu)) != 0U);
     state = project(*parsed, 0U, touch_source::fallback);
     CHECK((state.buttons & static_cast<button_mask>(gamepad_button::view)) != 0U);
-}
-
-TEST_CASE("profiles.input_accepts_physical_keyboard_keys_and_preserves_gamepad_projection",
-    "[unit][profiles]") {
-    const auto parsed = parse_profile(R"(
-[input]
-remap = [
-    { from = "face_bottom", to = { key = "f5" } },
-    { from = "face_top", to = { key = "enter" } },
-    { from = "right_trigger", to = { key = "numpad_enter" }, threshold = 0.75 },
-    { from = "touchpad_left", to = { key = "right" } },
-]
-)");
-    REQUIRE(parsed.has_value());
-    REQUIRE(parsed->diagnostics.empty());
-
-    const auto& mappings = parsed->settings.input;
-    CHECK(mappings.has_keyboard_routes());
-    CHECK(mappings.has_touch_routes());
-    CHECK(mappings.mapping(source::face_bottom).kind == target_kind::keyboard);
-    CHECK(mappings.mapping(source::face_bottom).key == 0x3fU);
-    CHECK(mappings.mapping(source::face_top).key == 0x1cU);
-    CHECK(mappings.mapping(source::right_trigger).key == 0xe01cU);
-    CHECK(mappings.mapping(source::face_top).key != mappings.mapping(source::right_trigger).key);
-    CHECK(mappings.mapping(source::right_trigger).threshold == 0.75);
-    CHECK(mappings.mapping(source::touch_left).key == 0xe04dU);
-
-    physical_frame frame;
-    frame.pad.buttons = static_cast<button_mask>(gamepad_button::south) |
-                        static_cast<button_mask>(gamepad_button::east) |
-                        static_cast<button_mask>(gamepad_button::north) |
-                        static_cast<button_mask>(gamepad_button::guide);
-    frame.pad.right_trigger = 0.75F;
-    frame.touch = touch_source::left;
-    const auto state = inputnext::input::project(frame, mappings);
-    CHECK(state.buttons == (static_cast<button_mask>(gamepad_button::east) |
-                               static_cast<button_mask>(gamepad_button::guide)));
-    CHECK(state.right_trigger == 0.0F);
-    CHECK(keyboard_source_active(frame, source::face_bottom, mappings));
-    CHECK(keyboard_source_active(frame, source::face_top, mappings));
-    CHECK(keyboard_source_active(frame, source::right_trigger, mappings));
-    CHECK(keyboard_source_active(frame, source::touch_left, mappings));
-
-    frame.pad.right_trigger = 0.74F;
-    CHECK_FALSE(keyboard_source_active(frame, source::right_trigger, mappings));
 }
 
 TEST_CASE("profiles.input_maps_sources_simultaneously_and_keeps_touch_independent",
@@ -276,6 +257,7 @@ TEST_CASE("profiles.input_rejects_invalid_explicit_rules_atomically", "[unit][pr
         "{ to = 'circle' }",
         "{ from = 'square' }",
         "{ from = 1, to = 'circle' }",
+        "{ from = ['left_shoulder', 'dpad_up'], to = 'circle' }",
         "{ from = 'square', to = true }",
         "{ from = 'disabled', to = 'circle' }",
         "{ from = 'square', to = 'touchpad_left' }",
@@ -288,6 +270,9 @@ TEST_CASE("profiles.input_rejects_invalid_explicit_rules_atomically", "[unit][pr
         "{ from = 'cross', to = { key = 'sysrq' } }",
         "{ from = 'cross', to = { key = '0x3f' } }",
         "{ from = 'cross', to = { key = 'f5' }, threshold = 0.5 }",
+        "{ from = 'cross', to = { mouse_button = 'forward' } }",
+        "{ from = 'cross', to = { mouse_button = 'left', key = 'f5' } }",
+        "{ from = 'cross', to = { mouse_button = 'left' }, threshold = 0.5 }",
         "{ from = 'l2', to = 'r2', threshold = 0.5 }",
         "{ from = 'l2', to = 'disabled', threshold = 0.5 }",
         "{ from = 'l2', to = 'l1', threshold = '0.5' }",
@@ -416,7 +401,7 @@ remap = [{ from = "left_trigger", to = "left_shoulder", threshold = 1e-50 }]
 )");
     REQUIRE(parsed.has_value());
     CHECK(parsed->diagnostics.empty());
-    CHECK(parsed->settings.input.mapping(source::left_trigger).threshold == 1.0e-50);
+    CHECK(parsed->settings.input.rule_for(source::left_trigger).threshold == 1.0e-50);
 
     auto state = project(*parsed, 0U, touch_source::none, 0.0F);
     CHECK((state.buttons & static_cast<button_mask>(gamepad_button::left_shoulder)) == 0U);

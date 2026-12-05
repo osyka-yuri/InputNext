@@ -1,6 +1,5 @@
 #pragma once
 
-#include "input/program.hpp"
 #include "input/touch_resolver.hpp"
 #include "port.hpp"
 
@@ -38,7 +37,6 @@ struct native_history_step final {
     std::uint32_t native_code{};
     input::touch_source touch{input::touch_source::none};
     input::touch_snapshot resolved_touch{};
-    std::uint32_t bootstrap_transitions{};
     input_fallback_reason fallback_reason{input_fallback_reason::none};
 };
 
@@ -52,6 +50,7 @@ public:
     native_history_cursor& operator=(native_history_cursor&&) = delete;
 
     [[nodiscard]] virtual native_result<native_history_seed> start() noexcept = 0;
+
     [[nodiscard]] virtual native_history_step next() noexcept = 0;
 
     [[nodiscard]] virtual std::uint32_t bootstrap_transitions() const noexcept { return 0U; }

@@ -1,6 +1,7 @@
 add_library(inputnext_runtime_session STATIC
     system_input/bootstrap.cpp
     system_input/bridge.cpp
+    system_input/bridge_configuration.cpp
     system_input/frame_queue.cpp
     system_input/pipe_io.cpp
     system_input/transport.cpp
@@ -91,33 +92,33 @@ inputnext_deploy_gameinput(inputnext_runtime)
 
 find_program(INPUTNEXT_CARGO_EXECUTABLE NAMES cargo REQUIRED)
 if(inputnext_compiler_architecture STREQUAL "x86")
-    set(keyboard_rust_target i686-pc-windows-msvc)
+    set(system_input_rust_target i686-pc-windows-msvc)
 else()
-    set(keyboard_rust_target x86_64-pc-windows-msvc)
+    set(system_input_rust_target x86_64-pc-windows-msvc)
 endif()
-set(keyboard_cargo_dir "${PROJECT_BINARY_DIR}/keyboard-cargo")
-set(keyboard_executable "${PROJECT_BINARY_DIR}/xinput/inputnext-keyboard.exe")
-file(GLOB_RECURSE keyboard_rust_sources CONFIGURE_DEPENDS
-    "${PROJECT_SOURCE_DIR}/crates/inputnext-keyboard/src/*.rs")
-string(TOUPPER "${keyboard_rust_target}" keyboard_linker_environment)
-string(REPLACE "-" "_" keyboard_linker_environment "${keyboard_linker_environment}")
-add_custom_command(OUTPUT "${keyboard_executable}"
+set(system_input_cargo_dir "${PROJECT_BINARY_DIR}/delivery-cargo")
+set(system_input_executable "${PROJECT_BINARY_DIR}/xinput/inputnext-delivery.exe")
+file(GLOB_RECURSE system_input_rust_sources CONFIGURE_DEPENDS
+    "${PROJECT_SOURCE_DIR}/crates/inputnext-delivery/src/*.rs")
+string(TOUPPER "${system_input_rust_target}" system_input_linker_environment)
+string(REPLACE "-" "_" system_input_linker_environment "${system_input_linker_environment}")
+add_custom_command(OUTPUT "${system_input_executable}"
     COMMAND "${CMAKE_COMMAND}" -E env
-        "CARGO_TARGET_${keyboard_linker_environment}_LINKER=${CMAKE_LINKER}"
+        "CARGO_TARGET_${system_input_linker_environment}_LINKER=${CMAKE_LINKER}"
         "RUSTFLAGS=-Ctarget-feature=+crt-static"
-        "${INPUTNEXT_CARGO_EXECUTABLE}" build --locked --release --package inputnext-keyboard
-        --target "${keyboard_rust_target}" --target-dir "${keyboard_cargo_dir}"
+        "${INPUTNEXT_CARGO_EXECUTABLE}" build --locked --release --package inputnext-delivery
+        --target "${system_input_rust_target}" --target-dir "${system_input_cargo_dir}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${PROJECT_BINARY_DIR}/xinput"
     COMMAND "${CMAKE_COMMAND}" -E copy
-        "${keyboard_cargo_dir}/${keyboard_rust_target}/release/inputnext-keyboard.exe"
-        "${keyboard_executable}"
-    DEPENDS ${keyboard_rust_sources}
-        "${PROJECT_SOURCE_DIR}/crates/inputnext-keyboard/Cargo.toml"
+        "${system_input_cargo_dir}/${system_input_rust_target}/release/inputnext-delivery.exe"
+        "${system_input_executable}"
+    DEPENDS ${system_input_rust_sources}
+        "${PROJECT_SOURCE_DIR}/crates/inputnext-delivery/Cargo.toml"
         "${PROJECT_SOURCE_DIR}/Cargo.toml" "${PROJECT_SOURCE_DIR}/Cargo.lock"
         "${PROJECT_SOURCE_DIR}/rust-toolchain.toml" "${PROJECT_SOURCE_DIR}/.cargo/config.toml"
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
     VERBATIM
 )
-add_custom_target(inputnext_keyboard_companion DEPENDS "${keyboard_executable}")
-add_dependencies(inputnext_runtime inputnext_keyboard_companion)
-set(INPUTNEXT_KEYBOARD_EXECUTABLE "${keyboard_executable}" PARENT_SCOPE)
+add_custom_target(inputnext_delivery_companion DEPENDS "${system_input_executable}")
+add_dependencies(inputnext_runtime inputnext_delivery_companion)
+set(INPUTNEXT_SYSTEM_INPUT_EXECUTABLE "${system_input_executable}" PARENT_SCOPE)

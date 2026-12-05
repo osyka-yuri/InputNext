@@ -11,7 +11,7 @@ install(TARGETS ${inputnext_distribution_targets}
 )
 FetchContent_GetProperties(microsoft_gameinput SOURCE_DIR gameinput_source)
 install(FILES
-    "${INPUTNEXT_KEYBOARD_EXECUTABLE}"
+    "${INPUTNEXT_SYSTEM_INPUT_EXECUTABLE}"
     "${gameinput_source}/native/bin/${inputnext_gameinput_architecture}/GameInputRedist.dll"
     "${gameinput_source}/native/bin/${inputnext_gameinput_architecture}/GameInputRawInputProxy.exe"
     DESTINATION bin COMPONENT Runtime

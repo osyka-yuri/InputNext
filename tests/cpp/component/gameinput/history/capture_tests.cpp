@@ -146,17 +146,17 @@ TEST_CASE("gameinput.history.capture_log_exhaustion_is_terminal_and_bounded",
     const auto log = std::make_unique<history_capture_log>();
     capture_log_test_access::set_next_position(*log, std::numeric_limits<std::uint64_t>::max());
 
-    log->append(capture_record_kind::pad,
-        history_sample{.state = gamepad_state{.buttons = 1U},
-            .source_timestamp_us = 1U,
-            .effective_qpc = 1U});
+    CHECK(log->append(capture_record_kind::pad,
+              history_sample{.state = gamepad_state{.buttons = 1U},
+                  .source_timestamp_us = 1U,
+                  .effective_qpc = 1U}) == std::numeric_limits<std::uint64_t>::max());
 
     CHECK(log->exhausted());
     CHECK(log->next_position() == std::numeric_limits<std::uint64_t>::max());
     CHECK(log->read(std::numeric_limits<std::uint64_t>::max()).kind == capture_read_kind::record);
     CHECK(log->read(std::numeric_limits<std::uint64_t>::max() - 1U).kind ==
           capture_read_kind::overwritten);
-    log->append(capture_record_kind::pad, history_sample{});
+    CHECK(log->append(capture_record_kind::pad, history_sample{}) == 0U);
     CHECK(log->tail_position() == std::numeric_limits<std::uint64_t>::max());
 }
 

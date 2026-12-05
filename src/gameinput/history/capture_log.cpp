@@ -38,11 +38,11 @@ bool history_capture_log::is_control(capture_record_kind kind) noexcept {
            kind == capture_record_kind::touch_cut;
 }
 
-void history_capture_log::append(capture_record_kind kind,
+std::uint64_t history_capture_log::append(capture_record_kind kind,
     const history_sample& sample,
     input::touch_source touch) noexcept {
     if (closed_ || exhausted_) {
-        return;
+        return 0U;
     }
 
     const auto position = next_position_;
@@ -61,9 +61,10 @@ void history_capture_log::append(capture_record_kind kind,
     tail_position_ = position;
     if (position == std::numeric_limits<std::uint64_t>::max()) {
         exhausted_ = true;
-        return;
+    } else {
+        ++next_position_;
     }
-    ++next_position_;
+    return position;
 }
 
 void history_capture_log::close() noexcept {

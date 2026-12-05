@@ -1,6 +1,6 @@
 #pragma once
 
-#include "input/keyboard_events.hpp"
+#include "input/system_input_events.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -9,7 +9,7 @@ namespace inputnext::input {
 class program;
 }
 
-namespace inputnext::keyboard {
+namespace inputnext::system_input {
 
 class bridge final : public input_sink {
 public:
@@ -36,4 +36,4 @@ private:
     std::shared_ptr<shared_state> state_;
 };
 
-} // namespace inputnext::keyboard
+} // namespace inputnext::system_input

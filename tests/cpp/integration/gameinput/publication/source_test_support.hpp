@@ -4,6 +4,7 @@
 #include "gameinput/input_profile.hpp"
 #include "gameinput/reading_parts.hpp"
 #include "input/program.hpp"
+#include "input/touch_resolver.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/device_registry.hpp>
 #include <inputnext/gamepad_state.hpp>
@@ -16,6 +17,25 @@
 #include <utility>
 
 namespace inputnext::gameinput_test_support {
+
+[[nodiscard]] inline gameinput_detail::reading_parts touch_pad_read(bool clicked,
+    std::uint64_t timestamp,
+    std::uint64_t qpc,
+    bool same_reading = false) {
+    return gameinput_detail::reading_parts{
+        .pad = gamepad_state{},
+        .source_timestamp_us = timestamp,
+        .observation_qpc = qpc,
+        .touch =
+            input::touch_observation{
+                .click_status = input::observation_status::observed,
+                .click_pressed = clicked,
+                .contacts_status = input::observation_status::unsupported,
+                .same_reading = same_reading,
+                .source_timestamp = timestamp,
+            },
+    };
+}
 
 [[nodiscard]] inline gamepad_state make_pad(button_mask buttons, float axis = 0.25F) {
     return gamepad_state{
@@ -42,16 +62,16 @@ public:
     explicit publication_fixture(gameinput_detail::publication_epoch_seed seed = {})
         : publication_fixture(std::make_unique<gameinput_detail::publication_source>(seed)) {}
 
-    publication_fixture(input::program mappings,
+    publication_fixture(const input::program& mappings,
         gameinput_detail::native_input_profile profile,
-        keyboard::input_sink* keyboard_sink)
+        system_input::input_sink* system_input_sink)
         : publication_fixture(std::make_unique<gameinput_detail::publication_source>(
               gameinput_detail::publication_epoch_seed{},
               mappings,
               profile,
-              keyboard_sink)) {
+              system_input_sink)) {
         if (source != nullptr) {
-            source->set_keyboard_connection(connection.target.connection.value);
+            source->set_system_input_connection(connection.target.connection.value);
         }
     }
 

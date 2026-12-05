@@ -27,6 +27,12 @@ inline constexpr std::array universal_extra_controls{
     control_name{.name = "touchpad_left", .control = input::source::touch_left},
     control_name{.name = "touchpad_right", .control = input::source::touch_right},
     control_name{.name = "touchpad_unknown_side", .control = input::source::touch_fallback},
+    control_name{.name = "swipe_left", .control = input::source::swipe_left},
+    control_name{.name = "swipe_right", .control = input::source::swipe_right},
+    control_name{.name = "swipe_up", .control = input::source::swipe_up},
+    control_name{.name = "swipe_down", .control = input::source::swipe_down},
+    control_name{.name = "tap", .control = input::source::tap},
+    control_name{.name = "two_finger_tap", .control = input::source::two_finger_tap},
 };
 
 inline constexpr std::array playstation_control_names{

@@ -6,6 +6,7 @@
 #include "gameinput/native/port.hpp"
 #include "gameinput/native/rumble_endpoint.hpp"
 #include "gameinput/reading_parts.hpp"
+#include "input/program.hpp"
 #include "input/touch_resolver.hpp"
 
 #include <inputnext/gamepad_state.hpp>
@@ -79,6 +80,7 @@ struct scripted_history final {
     std::size_t start_count{};
     std::size_t next_count{};
     std::uint64_t quiet_checkpoint_qpc{100U};
+    class test_gate* start_gate{};
     class test_gate* next_gate{};
 };
 

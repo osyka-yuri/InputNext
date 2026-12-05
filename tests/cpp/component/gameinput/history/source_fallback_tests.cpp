@@ -3,6 +3,7 @@
 
 #include "gameinput/history/capture.hpp"
 #include "gameinput/history/capture_log.hpp"
+#include "gameinput/history/source_cursor.hpp"
 #include "gameinput/reading_parts.hpp"
 #include "history/cursor.hpp"
 #include "support/history/capture_test_access.hpp"
@@ -15,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 
 namespace inputnext::gameinput_detail {
 namespace {

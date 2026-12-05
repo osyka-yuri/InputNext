@@ -139,50 +139,47 @@ frequency = 120
 }
 
 TEST_CASE("profiles.slope_quantizes_endpoints_before_interpolating", "[unit][profiles]") {
+    std::string_view profile;
+    std::array<std::uint8_t, 10U> expected{};
     SECTION("ascending") {
-        auto parsed = parse_profile(R"(
+        profile = R"(
 [effects.left_trigger]
 mode = "slope"
 start = 0.2
 end = 0.8
 start_strength = 0.1
 end_strength = 1.0
-)");
-        REQUIRE(parsed.has_value());
-        REQUIRE(parsed->diagnostics.empty());
-        CHECK(left(*parsed).zones ==
-              std::array<std::uint8_t, 10U>{0U, 0U, 1U, 2U, 3U, 5U, 6U, 7U, 8U, 8U});
+)";
+        expected = {0U, 0U, 1U, 2U, 3U, 5U, 6U, 7U, 8U, 8U};
     }
 
     SECTION("descending") {
-        auto parsed = parse_profile(R"(
+        profile = R"(
 [effects.left_trigger]
 mode = "slope"
 start = 0.2
 end = 0.8
 start_strength = 1.0
 end_strength = 0.1
-)");
-        REQUIRE(parsed.has_value());
-        REQUIRE(parsed->diagnostics.empty());
-        CHECK(left(*parsed).zones ==
-              std::array<std::uint8_t, 10U>{0U, 0U, 8U, 7U, 6U, 5U, 3U, 2U, 1U, 1U});
+)";
+        expected = {0U, 0U, 8U, 7U, 6U, 5U, 3U, 2U, 1U, 1U};
     }
 
     SECTION("both boundaries in one zone") {
-        auto parsed = parse_profile(R"(
+        profile = R"(
 [effects.left_trigger]
 mode = "slope"
 start = 0.21
 end = 0.29
 start_strength = 0.5
 end_strength = 0.9
-)");
-        REQUIRE(parsed.has_value());
-        REQUIRE(parsed->diagnostics.empty());
-        CHECK(left(*parsed).zones ==
-              std::array<std::uint8_t, 10U>{0U, 0U, 4U, 7U, 7U, 7U, 7U, 7U, 7U, 7U});
+)";
+        expected = {0U, 0U, 4U, 7U, 7U, 7U, 7U, 7U, 7U, 7U};
     }
+    const auto parsed = parse_profile(profile);
+    REQUIRE(parsed.has_value());
+    REQUIRE(parsed->diagnostics.empty());
+    CHECK(left(*parsed).zones == expected);
 }
 
 TEST_CASE("profiles.zero_quantized_effects_are_canonical_off", "[unit][profiles]") {

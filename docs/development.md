@@ -9,7 +9,7 @@
 - clang-cl 23.1.6 on `PATH` for the Undefined native profile.
 - PSScriptAnalyzer 1.25.0 or newer for PowerShell analysis and formatting.
 
-Runtime builds use the Rust toolchain pinned in `rust-toolchain.toml` to build `inputnext-keyboard.exe`. For x86 builds, run `rustup target add i686-pc-windows-msvc` from the repository root. [CI and release tooling](ci.md)
+Runtime builds use the Rust toolchain pinned in `rust-toolchain.toml` to build `inputnext-delivery.exe`. For x86 builds, run `rustup target add i686-pc-windows-msvc` from the repository root. [CI and release tooling](ci.md)
 
 Use a Visual Studio Developer PowerShell configured for x64 or x86. CMake defaults to `cl` when no compiler is supplied, using the compiler and SDK from that environment. It preserves the resolved compiler on subsequent configurations and rejects a target that does not match the preset. Project targets use C++23, standard C++ exception handling (`/EHsc`), the static MSVC runtime, strict conformance and warnings as errors. Dependency sources do not inherit project warning options.
 
@@ -205,7 +205,7 @@ Group cases by behavioral contract and share focused fixtures and synchronizatio
 
 Only executor component tests link the instrumented executor. Both variants share the production engine; production libraries and integration tests contain no startup fault controls.
 
-### Native keyboard qualification
+### Native system input qualification
 
 Use a dedicated interactive Windows VM or an isolated test session. Run the build from a foreground Developer PowerShell at the repository root.
 
@@ -215,17 +215,19 @@ cmake --preset "windows-$arch"
 cmake --build --preset "windows-$arch" --target inputnext_runtime_session_tests
 ```
 
-Keep the test window in focus and leave the keyboard untouched during the run. When changing token checks, run the qualification from both a standard and an elevated PowerShell.
+Keep the test window in focus and leave the keyboard and mouse untouched during the run. When changing token checks, run the qualification from both a standard and an elevated PowerShell.
 
 ```powershell
-$env:INPUTNEXT_KEYBOARD_QUALIFICATION_ISOLATED = '1'
+$env:INPUTNEXT_SYSTEM_INPUT_QUALIFICATION_ISOLATED = '1'
 try {
-    & "./build/windows-$arch/tests/cpp/integration/runtime/session/inputnext_runtime_session_tests.exe" 'runtime.keyboard.qualification.*'
+    & "./build/windows-$arch/tests/cpp/integration/runtime/session/inputnext_runtime_session_tests.exe" 'runtime.system_input.qualification.*'
 } finally {
-    Remove-Item Env:INPUTNEXT_KEYBOARD_QUALIFICATION_ISOLATED
+    Remove-Item Env:INPUTNEXT_SYSTEM_INPUT_QUALIFICATION_ISOLATED
 }
 ```
 
-The three cases check Right Arrow down and up using an extended scan code, and release after terminating the game process or its inner Job while the companion survives in the outer Job. Check every outcome. A skipped case remains unqualified, and a run with no executed cases returns `4`.
+The suite checks Right Arrow (extended scan code), left mouse button and one press and release per swipe. The two-window case rejects a new press outside the game during capture and checks release when capture ends. The motion cases verify relative movement without button mappings and compare click delivery with and without a motion burst. The Job cases check releases after the game process or its inner Job terminates while the companion survives in the outer Job.
 
-Ordinary CTest excludes these cases because they send native input. Qualify sleep and resume separately in a normally launched game with a physical controller. Hold a mapped control across sleep and resume. Verify key-up during cleanup, no second key-down while held, and delivery on the next press.
+Check every result. A skipped case remains unqualified. Exit code `4` means all selected cases were skipped. Exit code `2` means the filter matched no cases.
+
+CTest excludes these cases because they send native input. Qualify sleep and resume separately in a normally launched game with a physical controller. Test a key binding and a mouse-button binding by holding each mapped control across sleep and resume. Verify that cleanup releases it, it stays released while the control is held, and the next press works.
