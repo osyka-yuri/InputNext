@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.1]
+
+### Fixed
+
+- Restore USB DualSense touchpad clicks, cursor control, and gestures broken by the GameInput update.
+
 ## [1.4.0]
 
 ### Added
