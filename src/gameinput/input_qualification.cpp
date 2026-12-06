@@ -10,7 +10,6 @@
 namespace inputnext::gameinput_detail {
 namespace {
 
-constexpr input_version qualified_runtime{.major = 4U, .minor = 1U, .build = 314U, .revision = 0U};
 constexpr touchpad_surface_shape qualified_touchpad{.width = 1920U,
     .height = 1080U,
     .max_contacts = 2U};
@@ -48,14 +47,10 @@ constexpr std::uint32_t maximum_controller_buttons = 64U;
 }
 
 [[nodiscard]] bool matches_dualsense_usb(const input_qualification_facts& facts) noexcept {
-    return facts.runtime_version.has_value() && facts.runtime_version.value == qualified_runtime &&
-           facts.hardware_version.has_value() && facts.hardware_version.value == input_version{} &&
-           facts.firmware_version.has_value() && facts.firmware_version.value == input_version{} &&
-           facts.vendor_id.has_value() && facts.vendor_id.value == 0x054CU &&
+    return facts.vendor_id.has_value() && facts.vendor_id.value == 0x054CU &&
            facts.product_id.has_value() && facts.product_id.value == 0x0CE6U &&
-           facts.revision.has_value() && facts.revision.value == 256U &&
-           facts.supported_input_bits == 22'282'319U && facts.touch_surface_count == 1U &&
-           facts.touchpad_surface == qualified_touchpad && matches_transport(facts.transport);
+           facts.touch_surface_count == 1U && facts.touchpad_surface == qualified_touchpad &&
+           matches_transport(facts.transport);
 }
 
 [[nodiscard]] bool matches_button_layout(std::span<const std::uint32_t> labels) noexcept {
@@ -85,7 +80,7 @@ native_input_profile qualify_native_input(const input_qualification_facts& facts
     if (facts.transport.has_value()) {
         profile.transport = facts.transport.value.value;
     }
-    if (!facts.gamepad_supported || !facts.controller_button_supported) {
+    if (!facts.gamepad_supported || !facts.controller_button_supported || !facts.touch_supported) {
         profile.reason = input_fallback_reason::unsupported_capability;
         return profile;
     }

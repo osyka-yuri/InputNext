@@ -32,13 +32,6 @@ template <typename T>
     return {.availability = metadata_availability::available, .value = value};
 }
 
-[[nodiscard]] input_version copy_version(const gameinput::GameInputVersion& version) noexcept {
-    return {.major = version.major,
-        .minor = version.minor,
-        .build = version.build,
-        .revision = version.revision};
-}
-
 [[nodiscard]] std::optional<touchpad_surface_shape>
 read_single_touchpad(gameinput::IGameInputDevice& device, std::uint32_t surface_count) noexcept {
     gameinput::GameInputTouchSurfaceInfo surface{};
@@ -55,21 +48,14 @@ read_single_touchpad(gameinput::IGameInputDevice& device, std::uint32_t surface_
 
 [[nodiscard]] input_qualification_facts device_facts(gameinput::IGameInputDevice& device,
     const metadata_field<input_version>& runtime_version) noexcept {
-    gameinput::GameInputVersion hardware{};
-    gameinput::GameInputVersion firmware{};
-    device.GetHardwareVersion(&hardware);
-    device.GetFirmwareVersion(&firmware);
     const auto supported = device.GetSupportedInput();
     const auto touch_surface_count = device.GetTouchSurfaceCount();
     return {.runtime_version = runtime_version,
-        .hardware_version = available(copy_version(hardware)),
-        .firmware_version = available(copy_version(firmware)),
         .vendor_id = available(device.GetVendorId()),
         .product_id = available(device.GetProductId()),
-        .revision = available(device.GetRevisionNumber()),
-        .supported_input_bits = static_cast<std::uint32_t>(supported),
         .gamepad_supported = (supported & gameinput::GameInputKindGamepad) != 0U,
         .controller_button_supported = (supported & gameinput::GameInputKindControllerButton) != 0U,
+        .touch_supported = (supported & gameinput::GameInputKindTouch) != 0U,
         .button_count = device.GetControllerButtonCount(),
         .button_labels = {},
         .touch_surface_count = touch_surface_count,

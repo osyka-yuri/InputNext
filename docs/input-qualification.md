@@ -45,11 +45,19 @@ The `qualification` field summarizes the capture. Exit code `0` confirms the rep
 
 ## Supervised USB qualification
 
+Composite input history and touchpad mapping require a standard DualSense (`054C:0CE6`) over verified native USB, `Gamepad`, `ControllerButton`, and `Touch` capabilities, the expected 15-button layout, and one 1920 × 1080 touch surface supporting up to two contacts.
+
+Qualification is independent of runtime, hardware, and firmware versions. Bundled GameInput upgrades require supervised hardware qualification before release.
+
+### GameInput 4.1.315.0
+
+The same standard DualSense reported the qualified button layout and touch surface on x64 and x86. The callback and forward streams matched by identity and payload for 5,782 x64 readings and 5,722 x86 readings, including touch motion and mechanical clicks. Neither callback capture dropped readings.
+
 ### GameInput 4.1.314.0
 
 A standard DualSense reported a 1920 × 1080 touchpad with room for two contacts on x64 and x86. The left and right click onsets carried native contact coordinates in the same reading as button 13. Swiping without clicking produced contacts without a button press.
 
-The x86 runtime labeled button 13 as `GameInputLabelTouchpadButton`. The x64 runtime left it unlabeled in both the gesture capture and a separate metadata check. The callback and forward native captures matched for all 7,230 readings on x64 and 7,226 on x86, with no callback drops. Production checks the USB device and touch-surface descriptor before enabling this profile.
+The x86 runtime labeled button 13 as `GameInputLabelTouchpadButton`. The x64 runtime left it unlabeled in both the gesture capture and a separate metadata check. The callback and forward native captures matched for all 7,230 readings on x64 and 7,226 on x86, with no callback drops.
 
 ### Earlier measurements with GameInput 4.0.306.0
 

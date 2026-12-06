@@ -31,14 +31,11 @@ struct touchpad_surface_shape final {
 
 struct input_qualification_facts final {
     metadata_field<input_version> runtime_version{};
-    metadata_field<input_version> hardware_version{};
-    metadata_field<input_version> firmware_version{};
     metadata_field<std::uint16_t> vendor_id{};
     metadata_field<std::uint16_t> product_id{};
-    metadata_field<std::uint16_t> revision{};
-    std::uint32_t supported_input_bits{};
     bool gamepad_supported{};
     bool controller_button_supported{};
+    bool touch_supported{};
     std::uint32_t button_count{};
     bool button_labels_complete{};
     std::span<const std::uint32_t> button_labels;
