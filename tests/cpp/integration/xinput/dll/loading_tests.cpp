@@ -1,3 +1,4 @@
+#include "file_identity.hpp"
 #include "test_support.hpp"
 
 #include <catch2/catch_message.hpp>
@@ -49,34 +50,35 @@ namespace {
 using namespace inputnext::xinput_dll_tests;
 
 [[nodiscard]] std::filesystem::path bundle_directory() {
-    return std::filesystem::path{INPUTNEXT_XINPUT_BUNDLE_DIRECTORY};
+    return inputnext::xinput_test::utf8_to_native_path(INPUTNEXT_XINPUT_BUNDLE_DIRECTORY);
 }
 
 [[nodiscard]] std::filesystem::path table_fixture_path() {
-    return std::filesystem::path{INPUTNEXT_XINPUT_TABLE_FIXTURE_PATH};
+    return inputnext::xinput_test::utf8_to_native_path(INPUTNEXT_XINPUT_TABLE_FIXTURE_PATH);
 }
 
 [[nodiscard]] std::filesystem::path external_callback_fixture_path() {
-    return std::filesystem::path{INPUTNEXT_XINPUT_EXTERNAL_CALLBACK_FIXTURE_PATH};
+    return inputnext::xinput_test::utf8_to_native_path(
+        INPUTNEXT_XINPUT_EXTERNAL_CALLBACK_FIXTURE_PATH);
 }
 
 [[nodiscard]] std::array<std::filesystem::path, 4U> malformed_fixture_paths() {
-    return {std::filesystem::path{INPUTNEXT_XINPUT_INVALID_SIZE_FIXTURE_PATH},
-        std::filesystem::path{INPUTNEXT_XINPUT_INVALID_VERSION_FIXTURE_PATH},
-        std::filesystem::path{INPUTNEXT_XINPUT_MISSING_CALLBACK_FIXTURE_PATH},
-        std::filesystem::path{INPUTNEXT_XINPUT_NULL_TABLE_FIXTURE_PATH}};
+    return {inputnext::xinput_test::utf8_to_native_path(INPUTNEXT_XINPUT_INVALID_SIZE_FIXTURE_PATH),
+        inputnext::xinput_test::utf8_to_native_path(INPUTNEXT_XINPUT_INVALID_VERSION_FIXTURE_PATH),
+        inputnext::xinput_test::utf8_to_native_path(INPUTNEXT_XINPUT_MISSING_CALLBACK_FIXTURE_PATH),
+        inputnext::xinput_test::utf8_to_native_path(INPUTNEXT_XINPUT_NULL_TABLE_FIXTURE_PATH)};
 }
 
 [[nodiscard]] std::filesystem::path missing_query_fixture_path() {
-    return std::filesystem::path{INPUTNEXT_XINPUT_MISSING_QUERY_FIXTURE_PATH};
+    return inputnext::xinput_test::utf8_to_native_path(INPUTNEXT_XINPUT_MISSING_QUERY_FIXTURE_PATH);
 }
 
 [[nodiscard]] std::filesystem::path ar1_fixture_path() {
-    return std::filesystem::path{INPUTNEXT_XINPUT_AR1_FIXTURE_PATH};
+    return inputnext::xinput_test::utf8_to_native_path(INPUTNEXT_XINPUT_AR1_FIXTURE_PATH);
 }
 
 [[nodiscard]] std::filesystem::path import_probe_path() {
-    return std::filesystem::path{INPUTNEXT_XINPUT_IMPORT_PROBE_PATH};
+    return inputnext::xinput_test::utf8_to_native_path(INPUTNEXT_XINPUT_IMPORT_PROBE_PATH);
 }
 
 void require_child_success(const child_result& result, const std::string_view output_marker) {
@@ -177,7 +179,8 @@ TEST_CASE("xinput.dll.normal_import_executable_uses_app_local_bundle",
     temporary_directory directory{L"normal-import"};
     copy_production_bundle(bundle_directory(), directory.path());
     const bool importing13 = GENERATE(false, true);
-    const auto source = importing13 ? std::filesystem::path{INPUTNEXT_XINPUT13_IMPORT_PROBE_PATH}
+    const auto source = importing13 ? inputnext::xinput_test::utf8_to_native_path(
+                                          INPUTNEXT_XINPUT13_IMPORT_PROBE_PATH)
                                     : import_probe_path();
     INFO("Importing XInput " << (importing13 ? "1.3" : "1.4"));
     const auto staged_executable = directory.path() / source.filename();

@@ -33,6 +33,9 @@ enum class query_mode : std::uint8_t {
     reenter_cross_facade = 6U,
     external_table = 7U,
     external_callback = 8U,
+    capabilities_ex_success = 9U,
+    legacy_v1_semantics = 10U,
+    battery_gen_failure = 11U,
 };
 
 struct snapshot final {

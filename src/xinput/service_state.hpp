@@ -292,6 +292,7 @@ struct service::implementation final {
     std::unique_ptr<::inputnext::output::detail::xinput_rumble> rumble;
     std::optional<detail::keystroke_repeat_timing> repeat_timing;
     std::array<position_record, 4U> positions{};
+    static_assert(std::tuple_size_v<decltype(positions)> == XUSER_MAX_COUNT);
     std::uint64_t next_assignment{};
     bool assignment_exhausted{};
     bool enabled{true};

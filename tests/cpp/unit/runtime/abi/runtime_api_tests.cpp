@@ -127,8 +127,15 @@ TEST_CASE("runtime.abi.argument_policy_preserves_exact_precedence_and_permissive
     const XINPUT_VIBRATION vibration{};
     XINPUT_CAPABILITIES capabilities{};
     inputnext::xinput::capabilities_ex capabilities_ex{};
-    XINPUT_BATTERY_INFORMATION battery{};
+    const XINPUT_BATTERY_INFORMATION battery{};
     XINPUT_KEYSTROKE keystroke{};
+    const wchar_t render_id = L'R';
+    const wchar_t capture_id = L'C';
+    const UINT render_count = 1U;
+    const UINT capture_count = 1U;
+    const GUID render_guid{};
+    const GUID capture_guid{};
+    const int guide_context = 1;
 
     CHECK(validate_get_state_arguments(0U, &state) == ERROR_SUCCESS);
     CHECK(validate_get_state_arguments(4U, &state) == ERROR_BAD_ARGUMENTS);
@@ -161,22 +168,30 @@ TEST_CASE("runtime.abi.argument_policy_preserves_exact_precedence_and_permissive
     capabilities_ex_request.capabilities = nullptr;
     CHECK(validate_capabilities_ex_arguments(capabilities_ex_request) == ERROR_BAD_ARGUMENTS);
 
-    battery_arguments battery_request{.user_index = 0U,
-        .device_type = BATTERY_DEVTYPE_GAMEPAD,
-        .battery = &battery};
-    CHECK(validate_battery_arguments(battery_request) == ERROR_SUCCESS);
-    battery_request.device_type = BATTERY_DEVTYPE_HEADSET;
-    CHECK(validate_battery_arguments(battery_request) == ERROR_SUCCESS);
-    battery_request.user_index = 4U;
-    battery_request.device_type = 0xFFU;
-    battery_request.battery = nullptr;
-    CHECK(validate_battery_arguments(battery_request) == ERROR_BAD_ARGUMENTS);
-    battery_request.user_index = 0U;
-    battery_request.battery = &battery;
-    CHECK(validate_battery_arguments(battery_request) == ERROR_BAD_ARGUMENTS);
-    battery_request.device_type = BATTERY_DEVTYPE_GAMEPAD;
-    battery_request.battery = nullptr;
-    CHECK(validate_battery_arguments(battery_request) == ERROR_BAD_ARGUMENTS);
+    CHECK(validate_capabilities_ex_facade_arguments(
+              {.version = 0U, .user_index = 4U, .flags = 2U, .capabilities = nullptr}) ==
+          ERROR_BAD_ARGUMENTS);
+    CHECK(validate_capabilities_ex_facade_arguments(
+              {.version = 0U, .user_index = 0U, .flags = 2U, .capabilities = &capabilities_ex}) ==
+          ERROR_BAD_ARGUMENTS);
+    CHECK(validate_capabilities_ex_facade_arguments(
+              {.version = 0U, .user_index = 0U, .flags = 0U, .capabilities = nullptr}) ==
+          ERROR_BAD_ARGUMENTS);
+    CHECK(validate_capabilities_ex_facade_arguments(
+              {.version = 0U, .user_index = 0U, .flags = 0U, .capabilities = &capabilities_ex}) ==
+          ERROR_INVALID_DATA);
+    CHECK(validate_capabilities_ex_facade_arguments({.version = 2U,
+              .user_index = 0U,
+              .flags = XINPUT_FLAG_GAMEPAD,
+              .capabilities = &capabilities_ex}) == ERROR_INVALID_DATA);
+    CHECK(validate_capabilities_ex_facade_arguments({.version = 1U,
+              .user_index = 0U,
+              .flags = XINPUT_FLAG_GAMEPAD,
+              .capabilities = &capabilities_ex}) == ERROR_SUCCESS);
+
+    CHECK(validate_battery_arguments(0U, &battery) == ERROR_SUCCESS);
+    CHECK(validate_battery_arguments(4U, &battery) == ERROR_BAD_ARGUMENTS);
+    CHECK(validate_battery_arguments(0U, nullptr) == ERROR_BAD_ARGUMENTS);
 
     keystroke_arguments keystroke_request{.flavor = INPUT_NEXT_FLAVOR_1_3,
         .user_index = 0U,
@@ -196,27 +211,74 @@ TEST_CASE("runtime.abi.argument_policy_preserves_exact_precedence_and_permissive
     keystroke_request.keystroke = nullptr;
     CHECK(validate_keystroke_arguments(keystroke_request) == ERROR_NOT_SUPPORTED);
 
-    audio_device_ids_arguments audio_ids_request{.flavor = INPUT_NEXT_FLAVOR_1_4, .user_index = 0U};
-    CHECK(validate_audio_device_ids_arguments(audio_ids_request) == ERROR_SUCCESS);
-    audio_ids_request.user_index = 4U;
-    CHECK(validate_audio_device_ids_arguments(audio_ids_request) == ERROR_BAD_ARGUMENTS);
-    audio_ids_request.flavor = INPUT_NEXT_FLAVOR_1_3;
-    CHECK(validate_audio_device_ids_arguments(audio_ids_request) == ERROR_NOT_SUPPORTED);
+    CHECK(validate_audio_device_ids_arguments({.flavor = INPUT_NEXT_FLAVOR_1_4,
+              .user_index = 0U,
+              .render_id = nullptr,
+              .render_count = &render_count,
+              .capture_id = nullptr,
+              .capture_count = nullptr}) == ERROR_SUCCESS);
+    CHECK(validate_audio_device_ids_arguments({.flavor = INPUT_NEXT_FLAVOR_1_4,
+              .user_index = 0U,
+              .render_id = nullptr,
+              .render_count = nullptr,
+              .capture_id = nullptr,
+              .capture_count = nullptr}) == ERROR_BAD_ARGUMENTS);
+    CHECK(validate_audio_device_ids_arguments({.flavor = INPUT_NEXT_FLAVOR_1_4,
+              .user_index = 0U,
+              .render_id = &render_id,
+              .render_count = nullptr,
+              .capture_id = nullptr,
+              .capture_count = &capture_count}) == ERROR_BAD_ARGUMENTS);
+    CHECK(validate_audio_device_ids_arguments({.flavor = INPUT_NEXT_FLAVOR_1_4,
+              .user_index = 0U,
+              .render_id = nullptr,
+              .render_count = &render_count,
+              .capture_id = &capture_id,
+              .capture_count = nullptr}) == ERROR_BAD_ARGUMENTS);
+    CHECK(validate_audio_device_ids_arguments({.flavor = INPUT_NEXT_FLAVOR_1_4,
+              .user_index = 4U,
+              .render_id = &render_id,
+              .render_count = &render_count,
+              .capture_id = &capture_id,
+              .capture_count = &capture_count}) == ERROR_BAD_ARGUMENTS);
+    CHECK(validate_audio_device_ids_arguments({.flavor = INPUT_NEXT_FLAVOR_1_3,
+              .user_index = 4U,
+              .render_id = nullptr,
+              .render_count = nullptr,
+              .capture_id = nullptr,
+              .capture_count = nullptr}) == ERROR_NOT_SUPPORTED);
 
-    dsound_audio_device_guids_arguments dsound_request{.flavor = INPUT_NEXT_FLAVOR_1_3,
-        .user_index = 0U};
-    CHECK(validate_dsound_audio_device_guids_arguments(dsound_request) == ERROR_SUCCESS);
-    dsound_request.flavor = INPUT_NEXT_FLAVOR_9_1_0;
-    dsound_request.user_index = 3U;
-    CHECK(validate_dsound_audio_device_guids_arguments(dsound_request) == ERROR_SUCCESS);
-    dsound_request.flavor = INPUT_NEXT_FLAVOR_1_3;
-    dsound_request.user_index = 4U;
-    CHECK(validate_dsound_audio_device_guids_arguments(dsound_request) == ERROR_BAD_ARGUMENTS);
-    dsound_request.flavor = INPUT_NEXT_FLAVOR_1_4;
-    CHECK(validate_dsound_audio_device_guids_arguments(dsound_request) == ERROR_NOT_SUPPORTED);
+    CHECK(validate_dsound_audio_device_guids_arguments({.flavor = INPUT_NEXT_FLAVOR_1_3,
+              .user_index = 0U,
+              .render_guid = &render_guid,
+              .capture_guid = &capture_guid}) == ERROR_SUCCESS);
+    CHECK(validate_dsound_audio_device_guids_arguments({.flavor = INPUT_NEXT_FLAVOR_9_1_0,
+              .user_index = 3U,
+              .render_guid = &render_guid,
+              .capture_guid = &capture_guid}) == ERROR_SUCCESS);
+    CHECK(validate_dsound_audio_device_guids_arguments({.flavor = INPUT_NEXT_FLAVOR_1_3,
+              .user_index = 0U,
+              .render_guid = nullptr,
+              .capture_guid = &capture_guid}) == ERROR_BAD_ARGUMENTS);
+    CHECK(validate_dsound_audio_device_guids_arguments({.flavor = INPUT_NEXT_FLAVOR_1_3,
+              .user_index = 0U,
+              .render_guid = &render_guid,
+              .capture_guid = nullptr}) == ERROR_BAD_ARGUMENTS);
+    CHECK(validate_dsound_audio_device_guids_arguments({.flavor = INPUT_NEXT_FLAVOR_1_3,
+              .user_index = 4U,
+              .render_guid = &render_guid,
+              .capture_guid = &capture_guid}) == ERROR_BAD_ARGUMENTS);
+    CHECK(validate_dsound_audio_device_guids_arguments({.flavor = INPUT_NEXT_FLAVOR_1_4,
+              .user_index = 4U,
+              .render_guid = nullptr,
+              .capture_guid = nullptr}) == ERROR_NOT_SUPPORTED);
 
-    CHECK(validate_guide_wait_arguments(0U) == ERROR_SUCCESS);
-    CHECK(validate_guide_wait_arguments(4U) == ERROR_BAD_ARGUMENTS);
+    CHECK(validate_guide_wait_arguments({.user_index = 0U, .context = &guide_context}) ==
+          ERROR_SUCCESS);
+    CHECK(validate_guide_wait_arguments({.user_index = 0U, .context = nullptr}) ==
+          ERROR_BAD_ARGUMENTS);
+    CHECK(validate_guide_wait_arguments({.user_index = 4U, .context = &guide_context}) ==
+          ERROR_BAD_ARGUMENTS);
     CHECK(validate_cancel_guide_wait_arguments(4U) == ERROR_BAD_ARGUMENTS);
     CHECK(validate_power_off_arguments(4U) == ERROR_BAD_ARGUMENTS);
     CHECK(validate_enable_arguments(FALSE) == ERROR_SUCCESS);

@@ -52,7 +52,13 @@ void check_rejected_arguments(const input_next_runtime_api_v1& api) {
     XINPUT_BATTERY_INFORMATION battery{};
     battery.BatteryType = 0xA5U;
     battery.BatteryLevel = 0x5AU;
-    CHECK(api.get_battery_information(INPUT_NEXT_FLAVOR_1_4, 0U, 0xFFU, &battery) ==
+    CHECK(api.get_battery_information(INPUT_NEXT_FLAVOR_1_4, 4U, 0xFFU, &battery) ==
+          ERROR_BAD_ARGUMENTS);
+    CHECK(battery.BatteryType == 0xA5U);
+    CHECK(battery.BatteryLevel == 0x5AU);
+    battery.BatteryType = 0xA5U;
+    battery.BatteryLevel = 0x5AU;
+    CHECK(api.get_battery_information(99U, 0U, BATTERY_DEVTYPE_GAMEPAD, &battery) ==
           ERROR_BAD_ARGUMENTS);
     CHECK(battery.BatteryType == 0xA5U);
     CHECK(battery.BatteryLevel == 0x5AU);
@@ -64,6 +70,8 @@ void check_rejected_arguments(const input_next_runtime_api_v1& api) {
     keystroke.VirtualKey = 0xA55AU;
     CHECK(api.get_keystroke(INPUT_NEXT_FLAVOR_9_1_0, 4U, 0xFFFFFFFFU, nullptr) ==
           ERROR_NOT_SUPPORTED);
+    CHECK(
+        api.get_keystroke(INPUT_NEXT_FLAVOR_1_3, 4U, 0xFFFFFFFFU, nullptr) == ERROR_BAD_ARGUMENTS);
     CHECK(api.get_keystroke(INPUT_NEXT_FLAVOR_1_3, 4U, 0xFFFFFFFFU, &keystroke) ==
           ERROR_BAD_ARGUMENTS);
     CHECK(keystroke.VirtualKey == 0xA55AU);
@@ -88,6 +96,20 @@ void check_rejected_arguments(const input_next_runtime_api_v1& api) {
               &render_count,
               capture_id.data(),
               &capture_count) == ERROR_BAD_ARGUMENTS);
+    CHECK(api.get_audio_device_ids(INPUT_NEXT_FLAVOR_1_4, 0U, nullptr, nullptr, nullptr, nullptr) ==
+          ERROR_BAD_ARGUMENTS);
+    CHECK(api.get_audio_device_ids(INPUT_NEXT_FLAVOR_1_4,
+              0U,
+              render_id.data(),
+              nullptr,
+              capture_id.data(),
+              &capture_count) == ERROR_BAD_ARGUMENTS);
+    CHECK(api.get_audio_device_ids(INPUT_NEXT_FLAVOR_1_4,
+              0U,
+              render_id.data(),
+              &render_count,
+              capture_id.data(),
+              nullptr) == ERROR_BAD_ARGUMENTS);
     CHECK(render_id[0U] == L'R');
     CHECK(capture_id[0U] == L'C');
     CHECK(render_count == 0x1234U);
@@ -107,6 +129,14 @@ void check_rejected_arguments(const input_next_runtime_api_v1& api) {
     CHECK(
         api.get_dsound_audio_device_guids(INPUT_NEXT_FLAVOR_1_3, 4U, &render_guid, &capture_guid) ==
         ERROR_BAD_ARGUMENTS);
+    CHECK(api.get_dsound_audio_device_guids(INPUT_NEXT_FLAVOR_1_3, 0U, &render_guid, nullptr) ==
+          ERROR_BAD_ARGUMENTS);
+    CHECK(api.get_dsound_audio_device_guids(INPUT_NEXT_FLAVOR_1_3, 0U, nullptr, &capture_guid) ==
+          ERROR_BAD_ARGUMENTS);
+    CHECK(api.get_dsound_audio_device_guids(INPUT_NEXT_FLAVOR_1_3, 0U, nullptr, nullptr) ==
+          ERROR_BAD_ARGUMENTS);
+    CHECK(api.get_dsound_audio_device_guids(INPUT_NEXT_FLAVOR_1_3, 4U, nullptr, nullptr) ==
+          ERROR_BAD_ARGUMENTS);
     CHECK(render_guid.Data1 == 0x12345678U);
     CHECK(capture_guid.Data1 == 0x87654321U);
 
@@ -114,18 +144,59 @@ void check_rejected_arguments(const input_next_runtime_api_v1& api) {
               4U,
               0xFFFFFFFFU,
               &guide_context_sentinel) == ERROR_BAD_ARGUMENTS);
+    CHECK(api.wait_for_guide_button(INPUT_NEXT_FLAVOR_1_3, 0U, 0xFFFFFFFFU, nullptr) ==
+          ERROR_BAD_ARGUMENTS);
     CHECK(api.cancel_guide_button_wait(INPUT_NEXT_FLAVOR_1_4, 4U) == ERROR_BAD_ARGUMENTS);
     CHECK(api.power_off_controller(INPUT_NEXT_FLAVOR_1_3, 4U) == ERROR_BAD_ARGUMENTS);
 }
 
 void check_permissive_arguments(const input_next_runtime_api_v1& api) {
+    XINPUT_BATTERY_INFORMATION battery{};
+    battery.BatteryType = 0xA5U;
+    battery.BatteryLevel = 0x5AU;
+    CHECK(api.get_battery_information(INPUT_NEXT_FLAVOR_1_4, 0U, 0xFFU, &battery) ==
+          ERROR_DEVICE_NOT_CONNECTED);
+    CHECK(battery.BatteryType == BATTERY_TYPE_DISCONNECTED);
+    CHECK(battery.BatteryLevel == BATTERY_LEVEL_EMPTY);
+    battery.BatteryType = 0xA5U;
+    battery.BatteryLevel = 0x5AU;
+    CHECK(api.get_battery_information(INPUT_NEXT_FLAVOR_1_3, 0U, 0xFFU, &battery) ==
+          ERROR_DEVICE_NOT_CONNECTED);
+    CHECK(battery.BatteryType == BATTERY_TYPE_DISCONNECTED);
+    CHECK(battery.BatteryLevel == BATTERY_LEVEL_EMPTY);
+    battery.BatteryType = 0xA5U;
+    battery.BatteryLevel = 0x5AU;
+    const auto gamepad_battery_status =
+        api.get_battery_information(INPUT_NEXT_FLAVOR_1_4, 0U, BATTERY_DEVTYPE_GAMEPAD, &battery);
+    CHECK((gamepad_battery_status == ERROR_DEVICE_NOT_CONNECTED ||
+           gamepad_battery_status == ERROR_SUCCESS));
+    if (gamepad_battery_status == ERROR_DEVICE_NOT_CONNECTED) {
+        CHECK(battery.BatteryType == BATTERY_TYPE_DISCONNECTED);
+        CHECK(battery.BatteryLevel == BATTERY_LEVEL_EMPTY);
+    }
+
     XINPUT_KEYSTROKE keystroke{};
-    CHECK(api.get_keystroke(INPUT_NEXT_FLAVOR_1_4, 0xFFU, 0xFFFFFFFFU, &keystroke) !=
-          ERROR_BAD_ARGUMENTS);
-    CHECK(api.get_audio_device_ids(INPUT_NEXT_FLAVOR_1_4, 0U, nullptr, nullptr, nullptr, nullptr) !=
-          ERROR_BAD_ARGUMENTS);
-    CHECK(api.get_dsound_audio_device_guids(INPUT_NEXT_FLAVOR_1_3, 0U, nullptr, nullptr) !=
-          ERROR_BAD_ARGUMENTS);
+    const auto keystroke_status =
+        api.get_keystroke(INPUT_NEXT_FLAVOR_1_4, 0xFFU, 0xFFFFFFFFU, &keystroke);
+    CHECK((keystroke_status == ERROR_EMPTY || keystroke_status == ERROR_SUCCESS));
+    const auto keystroke13_any =
+        api.get_keystroke(INPUT_NEXT_FLAVOR_1_3, 0xFFU, 0xFFFFFFFFU, &keystroke);
+    CHECK((keystroke13_any == ERROR_EMPTY || keystroke13_any == ERROR_SUCCESS));
+    const auto keystroke13_slot0 = api.get_keystroke(INPUT_NEXT_FLAVOR_1_3, 0U, 0U, &keystroke);
+    CHECK((keystroke13_slot0 == ERROR_DEVICE_NOT_CONNECTED || keystroke13_slot0 == ERROR_EMPTY ||
+           keystroke13_slot0 == ERROR_SUCCESS));
+    UINT render_count = 0U;
+    CHECK(api.get_audio_device_ids(INPUT_NEXT_FLAVOR_1_4,
+              0U,
+              nullptr,
+              &render_count,
+              nullptr,
+              nullptr) != ERROR_BAD_ARGUMENTS);
+    GUID render_guid{};
+    GUID capture_guid{};
+    CHECK(
+        api.get_dsound_audio_device_guids(INPUT_NEXT_FLAVOR_1_3, 0U, &render_guid, &capture_guid) !=
+        ERROR_BAD_ARGUMENTS);
 
     auto* const ignored_context = &guide_context_sentinel;
     const auto guide_status =

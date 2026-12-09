@@ -7,7 +7,29 @@
 #include <Windows.h>
 #include <Xinput.h>
 
+#include <cstddef>
+#include <cstring>
 #include <utility>
+
+namespace {
+
+struct ms_xinput_capabilities_ex final {
+    XINPUT_CAPABILITIES Capabilities;
+    WORD VendorId;
+    WORD ProductId;
+    WORD RevisionVersion;
+    DWORD reserved_a4;
+};
+
+static_assert(sizeof(ms_xinput_capabilities_ex) == 32U);
+static_assert(alignof(ms_xinput_capabilities_ex) == 4U);
+static_assert(offsetof(ms_xinput_capabilities_ex, Capabilities) == 0x00U);
+static_assert(offsetof(ms_xinput_capabilities_ex, VendorId) == 0x14U);
+static_assert(offsetof(ms_xinput_capabilities_ex, ProductId) == 0x16U);
+static_assert(offsetof(ms_xinput_capabilities_ex, RevisionVersion) == 0x18U);
+static_assert(offsetof(ms_xinput_capabilities_ex, reserved_a4) == 0x1cU);
+
+} // namespace
 
 #ifndef INPUTNEXT_XINPUT_FLAVOR
 #    error INPUTNEXT_XINPUT_FLAVOR must be set to 0, 1, or 2 for each facade target.
@@ -86,16 +108,23 @@ void WINAPI InputNextXInputEnable(const BOOL enabled) noexcept {
 DWORD WINAPI InputNextXInputGetBatteryInformation(const DWORD user_index,
     const BYTE device_type,
     XINPUT_BATTERY_INFORMATION* const battery) noexcept {
-    return guarded_call(
-        [=] {
-            return validate_battery_arguments(battery_arguments{.user_index = user_index,
-                .device_type = device_type,
-                .battery = battery});
-        },
-        ERROR_DEVICE_NOT_CONNECTED,
-        [=](const input_next_runtime_api_v1& runtime) {
-            return runtime.get_battery_information(facade_flavor, user_index, device_type, battery);
-        });
+    const auto argument_status = validate_battery_arguments(user_index, battery);
+    if (argument_status != ERROR_SUCCESS) {
+        return argument_status;
+    }
+    const auto* const runtime = api();
+    const auto status =
+        runtime != nullptr
+            ? runtime->get_battery_information(facade_flavor, user_index, device_type, battery)
+            : ERROR_DEVICE_NOT_CONNECTED;
+    // Preserve the facade's battery output contract independently of the runtime.
+    if (status != ERROR_SUCCESS) {
+        *battery = XINPUT_BATTERY_INFORMATION{
+            .BatteryType = BATTERY_TYPE_DISCONNECTED,
+            .BatteryLevel = BATTERY_LEVEL_EMPTY,
+        };
+    }
+    return status;
 }
 
 DWORD WINAPI InputNextXInputGetKeystroke(const DWORD user_index,
@@ -107,7 +136,7 @@ DWORD WINAPI InputNextXInputGetKeystroke(const DWORD user_index,
                 .user_index = user_index,
                 .keystroke = keystroke});
         },
-        ERROR_DEVICE_NOT_CONNECTED,
+        user_index == XUSER_INDEX_ANY ? ERROR_EMPTY : ERROR_DEVICE_NOT_CONNECTED,
         [=](const input_next_runtime_api_v1& runtime) {
             return runtime.get_keystroke(facade_flavor, user_index, reserved, keystroke);
         });
@@ -121,7 +150,12 @@ DWORD WINAPI InputNextXInputGetAudioDeviceIds(const DWORD user_index,
     return guarded_call(
         [=] {
             return validate_audio_device_ids_arguments(
-                audio_device_ids_arguments{.flavor = facade_flavor, .user_index = user_index});
+                audio_device_ids_arguments{.flavor = facade_flavor,
+                    .user_index = user_index,
+                    .render_id = render_device_id,
+                    .render_count = render_count,
+                    .capture_id = capture_device_id,
+                    .capture_count = capture_count});
         },
         ERROR_DEVICE_NOT_CONNECTED,
         [=](const input_next_runtime_api_v1& runtime) {
@@ -141,7 +175,9 @@ DWORD WINAPI InputNextXInputGetDSoundAudioDeviceGuids(const DWORD user_index,
         [=] {
             return validate_dsound_audio_device_guids_arguments(
                 dsound_audio_device_guids_arguments{.flavor = facade_flavor,
-                    .user_index = user_index});
+                    .user_index = user_index,
+                    .render_guid = render_guid,
+                    .capture_guid = capture_guid});
         },
         ERROR_DEVICE_NOT_CONNECTED,
         [=](const input_next_runtime_api_v1& runtime) {
@@ -160,26 +196,48 @@ DWORD WINAPI InputNextXInputGetStateEx(const DWORD user_index, XINPUT_STATE* con
         });
 }
 
-DWORD WINAPI InputNextXInputGetCapabilitiesEx(const DWORD user_index,
+DWORD WINAPI InputNextXInputGetCapabilitiesEx(const DWORD version,
+    const DWORD user_index,
     const DWORD flags,
-    inputnext::xinput::capabilities_ex* const capabilities) noexcept {
+    void* const capabilities) noexcept {
     return guarded_call(
         [=] {
-            return validate_capabilities_ex_arguments(
-                capabilities_ex_arguments{.user_index = user_index,
+            return validate_capabilities_ex_facade_arguments(
+                capabilities_ex_facade_arguments{.version = version,
+                    .user_index = user_index,
                     .flags = flags,
                     .capabilities = capabilities});
         },
         ERROR_DEVICE_NOT_CONNECTED,
         [=](const input_next_runtime_api_v1& runtime) {
-            return runtime.get_capabilities_ex(facade_flavor, user_index, flags, capabilities);
+            inputnext::xinput::capabilities_ex internal_capabilities{};
+            const auto status = runtime.get_capabilities_ex(facade_flavor,
+                user_index,
+                flags,
+                &internal_capabilities);
+            if (status != ERROR_SUCCESS) {
+                return status;
+            }
+            ms_xinput_capabilities_ex output{};
+            // Zero the external ABI's reserved bytes and padding.
+            std::memset(&output, 0, sizeof(output));
+            output.Capabilities = internal_capabilities.capabilities;
+            output.VendorId = internal_capabilities.vendor_id;
+            output.ProductId = internal_capabilities.product_id;
+            output.RevisionVersion = internal_capabilities.product_version;
+            std::memcpy(capabilities, &output, sizeof(output));
+            return status;
         });
 }
 
 DWORD WINAPI InputNextXInputWaitForGuideButton(const DWORD user_index,
     const DWORD flags,
     LPVOID const context) noexcept {
-    return guarded_call([=] { return validate_guide_wait_arguments(user_index); },
+    return guarded_call(
+        [=] {
+            return validate_guide_wait_arguments(
+                guide_wait_arguments{.user_index = user_index, .context = context});
+        },
         ERROR_NOT_SUPPORTED,
         [=](const input_next_runtime_api_v1& runtime) {
             return runtime.wait_for_guide_button(facade_flavor, user_index, flags, context);

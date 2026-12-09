@@ -56,16 +56,33 @@ Select a native profile:
 | Profile | Architecture | Compiler | Checks |
 | --- | --- | --- | --- |
 | `Default` | x64, x86 | MSVC-compatible | Ordinary build; clang-tidy with `-CheckQuality` |
+| `Release` | x64, x86 | MSVC-compatible | Release preset with mandatory historical DXSDK XInput checks |
 | `Analyze` | x64 | MSVC | `/analyze` for production and test targets |
 | `Address` | x64, x86 | MSVC | AddressSanitizer |
 | `Undefined` | x64 | clang-cl | UndefinedBehaviorSanitizer, with recovery disabled |
 
 ```powershell
+./tools/verify.ps1 -Architecture x64 -NativeProfile Release
+./tools/verify.ps1 -Architecture x86 -NativeProfile Release
 ./tools/verify.ps1 -Architecture x64 -NativeProfile Analyze
 ./tools/verify.ps1 -Architecture x64 -NativeProfile Address
 ./tools/verify.ps1 -Architecture x86 -NativeProfile Address
 ./tools/verify.ps1 -Architecture x64 -NativeProfile Undefined
 ```
+
+Ordinary local runs skip historical DirectX SDK differential tests when the reference DLLs are absent. Enable mandatory verification via `./tools/verify.ps1 -NativeProfile Release`, `-RequireDxsdkReferences`, the `windows-x64-release` / `windows-x86-release` CTest presets, configure-time `-DINPUTNEXT_REQUIRE_DXSDK_REFERENCES=ON` (or `-DINPUTNEXT_PRODUCTION=ON` when tests are enabled), or `INPUTNEXT_REQUIRE_DXSDK_REFERENCES=1` (or `true`) in the test environment.
+
+Mandatory DirectX SDK verification requires:
+
+- All four XInput slots (0–3) unoccupied on the host for both architectures, including virtual controllers, so disconnected-slot checks and `XUSER_INDEX_ANY` zero-device parity run completely against Microsoft binaries.
+- Architecture-matched reference binaries verified against the SHA-256 hashes pinned in `dxsdk_reference_specs()` (`tests/cpp/integration/xinput/dll/diff_references.cpp`):
+
+| Reference binary | x64 variable | x86 variable | Generic fallback |
+| --- | --- | --- | --- |
+| DirectX SDK June 2010 (`xinput1_3.dll`) | `INPUTNEXT_DXSDK_XINPUT13_X64_PATH` | `INPUTNEXT_DXSDK_XINPUT13_X86_PATH` | `INPUTNEXT_DXSDK_XINPUT13_PATH` |
+| DirectX SDK October 2005 (`xinput9_1_0.dll`) | `INPUTNEXT_DXSDK_XINPUT910_X64_PATH` | `INPUTNEXT_DXSDK_XINPUT910_X86_PATH` | `INPUTNEXT_DXSDK_XINPUT910_PATH` |
+
+The generic variable is used only when the matching architecture-specific variable is unset. If a generic variable resolves to the opposite architecture's pinned hash, that target is treated as missing for the active architecture. Any missing file or SHA-256 mismatch on an explicit or resolved reference path fails the test immediately rather than skipping.
 
 Profiles use separate build directories with `-analyze`, `-asan`, or `-ubsan` suffixes and retain verification logs there. `Analyze` also builds a separate production-only tree. Diagnostic profiles keep compiler warnings as errors; `-CheckQuality` checks formatting and PowerShell without adding clang-tidy to their compilation.
 
@@ -196,6 +213,19 @@ Catch2 is the C++ test framework. CTest discovers cases individually, and Catch2
 | Integration | Production components composed together, or filesystem, native API, DLL and process boundaries. |
 
 For example, `unit/xinput` checks translation and key mapping, `component/xinput` checks presentation through production bindings and focus observation, and `integration/xinput/dll` checks exports, dispatch, loading and module lifetime. `tests/harness` checks the runner and its failure cleanup.
+
+Under `tests/cpp/integration/xinput/dll`, differential ABI suites use `inputnext_xinput_diff_probe` alongside `controlled_runtime_fixture` to test PE exports, argument validation precedence, x86 `stdcall` stack cleanup, guarded output buffers, disconnected parity against Microsoft DLLs, connected-slot callbacks, and disconnect transitions without controller hardware. Automated ABI and fixture tests do not cover physical controller hardware, live driver metadata, physical vibration, or game compatibility; use [manual checks](xinput-dll.md#manual-game-check) and [GameInput hardware checks](gameinput.md).
+
+When at least one XInput controller slot is connected, run `inputnext_xinput_diff_probe` explicitly in `hardware` mode (`hardware <system|dir|dll> <1.3|1.4|9.1.0> [path]`) for manual result comparison; it is not an automated compatibility test:
+
+```powershell
+cmake --preset windows-x64-release
+cmake --build --preset windows-x64-release --target inputnext_xinput_bundle inputnext_xinput_diff_probe
+./build/windows-x64-release/tests/cpp/integration/xinput/dll/inputnext_xinput_diff_probe.exe hardware system 1.4
+./build/windows-x64-release/tests/cpp/integration/xinput/dll/inputnext_xinput_diff_probe.exe hardware dir 1.4 ./build/windows-x64-release/xinput
+```
+
+`hardware` mode checks `XInputGetState` immediately on startup, fails if zero slots are connected, and prints connected-slot `XInputGetCapabilities`, `1.4` ordinal 108, and `1.3`/`1.4` gamepad `XInputGetBatteryInformation` results alongside x86 stack cleanup and guard status for side-by-side manual inspection.
 
 Controlled native ports let integration suites exercise recovery, ownership and blocked operations without controller hardware. GameInput, native history, SDK mapping, diagnostic supervision and DLL integration tests build for both architectures. Diagnostic supervision tests require `INPUTNEXT_BUILD_DIAGNOSTICS=ON`.
 

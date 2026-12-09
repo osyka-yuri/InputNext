@@ -68,6 +68,16 @@ target_link_libraries(inputnext_xinput_missing_query_fixture PRIVATE
 inputnext_add_runtime_fixture(inputnext_xinput_ar1_fixture
     fixtures/ar1_runtime_fixture.cpp fixtures/ar1_runtime_fixture.def rejected-pin)
 target_link_libraries(inputnext_xinput_ar1_fixture PRIVATE inputnext_runtime_query_front)
+inputnext_add_runtime_fixture(inputnext_xinput_controlled_runtime_fixture
+    fixtures/controlled_runtime_fixture.cpp
+    fixtures/controlled_runtime_fixture.def
+    controlled-runtime)
+target_include_directories(inputnext_xinput_controlled_runtime_fixture PRIVATE
+    "${PROJECT_SOURCE_DIR}/tests"
+    "${PROJECT_SOURCE_DIR}/tests/support"
+    "${PROJECT_SOURCE_DIR}/tests/cpp/integration"
+)
+target_link_libraries(inputnext_xinput_controlled_runtime_fixture PRIVATE inputnext_runtime_core)
 
 add_executable(inputnext_xinput_dll_probe
     probe/argument_checks.cpp
@@ -81,16 +91,41 @@ add_executable(inputnext_xinput_dll_probe
     probe/provider_addresses.cpp
     probe/resolver.cpp
     probe/support.cpp
+    $<$<STREQUAL:${INPUTNEXT_NATIVE_PROFILE},Undefined>:${PROJECT_SOURCE_DIR}/tests/support/abi/pe_exports.cpp>
 )
 target_include_directories(inputnext_xinput_dll_probe PRIVATE
     "${PROJECT_SOURCE_DIR}/src"
     "${PROJECT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/tests/support"
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 inputnext_configure_target(inputnext_xinput_dll_probe)
 target_compile_definitions(inputnext_xinput_dll_probe PRIVATE
-    INPUTNEXT_TEST_ASAN_IMPORTS=$<STREQUAL:${INPUTNEXT_NATIVE_PROFILE},Address>)
+    INPUTNEXT_TEST_ASAN_IMPORTS=$<STREQUAL:${INPUTNEXT_NATIVE_PROFILE},Address>
+    INPUTNEXT_TEST_UBSAN_EXPORTS=$<STREQUAL:${INPUTNEXT_NATIVE_PROFILE},Undefined>)
 target_link_libraries(inputnext_xinput_dll_probe PRIVATE inputnext_core_sdk dbghelp)
+
+add_executable(inputnext_xinput_diff_probe
+    file_identity.cpp
+    diff_probe/contract_cases.cpp
+    diff_probe/controlled_runtime.cpp
+    diff_probe/live_cases.cpp
+    diff_probe/main.cpp
+    diff_probe/module_identity.cpp
+    diff_probe/runtime_abi_probe.cpp
+    $<$<STREQUAL:${INPUTNEXT_NATIVE_PROFILE},Undefined>:${PROJECT_SOURCE_DIR}/tests/support/abi/pe_exports.cpp>
+)
+target_include_directories(inputnext_xinput_diff_probe PRIVATE
+    "${PROJECT_SOURCE_DIR}/tests/support"
+)
+set_source_files_properties(diff_probe/runtime_abi_probe.cpp PROPERTIES
+    INCLUDE_DIRECTORIES
+    "${PROJECT_SOURCE_DIR}/src;${PROJECT_SOURCE_DIR}/include;${PROJECT_SOURCE_DIR}/sdk"
+)
+inputnext_configure_target(inputnext_xinput_diff_probe)
+target_compile_definitions(inputnext_xinput_diff_probe PRIVATE
+    INPUTNEXT_TEST_UBSAN_EXPORTS=$<STREQUAL:${INPUTNEXT_NATIVE_PROFILE},Undefined>)
+target_link_libraries(inputnext_xinput_diff_probe PRIVATE bcrypt)
 
 add_executable(inputnext_xinput_import_probe probe/import.cpp)
 target_link_libraries(inputnext_xinput_import_probe PRIVATE xinput)
@@ -164,7 +199,14 @@ add_dependencies(inputnext_xinput_manual_native_stage
     inputnext_xinput_bundle inputnext_xinput_import_probe)
 
 add_executable(inputnext_xinput_dll_tests
+    diff_capture_parser.cpp
+    diff_capture_parser_tests.cpp
+    diff_case_specs.cpp
+    diff_references.cpp
+    diff_verification.cpp
+    differential_abi_tests.cpp
     export_tests.cpp
+    file_identity.cpp
     loading_tests.cpp
     test_support.cpp
     native_prerequisite_tests.cpp
@@ -172,7 +214,7 @@ add_executable(inputnext_xinput_dll_tests
     "${PROJECT_SOURCE_DIR}/tests/support/abi/pe_export_policy.cpp"
 )
 target_link_libraries(inputnext_xinput_dll_tests PRIVATE
-    inputnext_gameinput_probe_support Catch2::Catch2WithMain
+    inputnext_gameinput_probe_support inputnext_effects_sdk Catch2::Catch2WithMain bcrypt
 )
 target_include_directories(inputnext_xinput_dll_tests PRIVATE
     "${PROJECT_SOURCE_DIR}/src"
@@ -192,20 +234,23 @@ target_compile_definitions(inputnext_xinput_dll_tests PRIVATE
     INPUTNEXT_XINPUT_NULL_TABLE_FIXTURE_PATH="$<TARGET_FILE:inputnext_xinput_null_table_fixture>"
     INPUTNEXT_XINPUT_MISSING_QUERY_FIXTURE_PATH="$<TARGET_FILE:inputnext_xinput_missing_query_fixture>"
     INPUTNEXT_XINPUT_AR1_FIXTURE_PATH="$<TARGET_FILE:inputnext_xinput_ar1_fixture>"
+    INPUTNEXT_XINPUT_CONTROLLED_RUNTIME_FIXTURE_PATH="$<TARGET_FILE:inputnext_xinput_controlled_runtime_fixture>"
     INPUTNEXT_XINPUT_IMPORT_PROBE_PATH="$<TARGET_FILE:inputnext_xinput_import_probe>"
     INPUTNEXT_XINPUT13_IMPORT_PROBE_PATH="$<TARGET_FILE:inputnext_xinput13_import_probe>"
+    $<$<OR:$<BOOL:${INPUTNEXT_REQUIRE_DXSDK_REFERENCES}>,$<BOOL:${INPUTNEXT_PRODUCTION}>>:INPUTNEXT_REQUIRE_DXSDK_REFERENCES_ENABLED=1>
 )
 if(INPUTNEXT_NATIVE_PROFILE STREQUAL "Undefined")
     target_compile_definitions(inputnext_xinput_dll_tests PRIVATE INPUTNEXT_TEST_UBSAN_EXPORTS=1)
 endif()
 inputnext_configure_target(inputnext_xinput_dll_tests)
 add_dependencies(inputnext_xinput_dll_tests
-    inputnext_xinput_bundle inputnext_xinput_dll_probe
+    inputnext_xinput_bundle inputnext_xinput_dll_probe inputnext_xinput_diff_probe
     inputnext_xinput_external_callback_fixture inputnext_xinput_table_fixture
     inputnext_xinput_invalid_size_fixture
     inputnext_xinput_invalid_version_fixture inputnext_xinput_missing_callback_fixture
     inputnext_xinput_null_table_fixture inputnext_xinput_missing_query_fixture
-    inputnext_xinput_ar1_fixture inputnext_xinput_import_probe inputnext_xinput13_import_probe
+    inputnext_xinput_ar1_fixture inputnext_xinput_controlled_runtime_fixture
+    inputnext_xinput_import_probe inputnext_xinput13_import_probe
 )
 
 add_test(NAME xinput.dll.abi_manifest_malformed_cases

@@ -8,7 +8,7 @@
 
 `get_keystroke` retrieves prepared events without opening, reading, or closing history. Call `pump_events`, or the composition's `maintain_events`, separately to prepare events. Retrieval does not advance repeats or process Guide transitions, even when source history is pending.
 
-A specific disconnected position returns `ERROR_DEVICE_NOT_CONNECTED`. A connected position with no deliverable event returns `ERROR_EMPTY`, including while disabled, background, recovering, or busy. Results use the guarded dequeue checks from that invocation. Only success writes the output. `XUSER_INDEX_ANY` rotates after the last successful position; empty calls preserve that order. If no key is available, it returns `ERROR_EMPTY` when at least one scanned position was connected, otherwise `ERROR_DEVICE_NOT_CONNECTED`.
+A specific disconnected position returns `ERROR_DEVICE_NOT_CONNECTED`. A connected position with no deliverable event returns `ERROR_EMPTY`, including while disabled, background, recovering, or busy. Results use the guarded dequeue checks from that invocation. Only success writes the output. `XUSER_INDEX_ANY` rotates after the last successful position; empty calls preserve that order. If no key is available, it returns `ERROR_EMPTY`, including when no positions are connected.
 
 Keystrokes use the remapped state from history. Logical buttons except Guide, triggers and stick directions produce key-down and key-up events. Trigger activation is strictly above 30. Sticks use eight directional sectors outside the corresponding XInput deadzone. Guide has separate state and wait APIs.
 

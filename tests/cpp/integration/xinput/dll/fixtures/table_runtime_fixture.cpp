@@ -25,8 +25,8 @@ thread_local bool inside_query{};
 
 [[nodiscard]] DWORD record(const callback_id id,
     const input_next_xinput_flavor flavor,
-    const std::array<std::uintptr_t, 6U>& arguments) noexcept {
-    const DWORD result = expected_result(id);
+    const std::array<std::uintptr_t, 6U>& arguments,
+    const DWORD result) noexcept {
     AcquireSRWLockExclusive(&state_lock);
     ++fixture_state.callback_calls;
     fixture_state.last_callback = static_cast<std::uint32_t>(id);
@@ -40,6 +40,12 @@ thread_local bool inside_query{};
     fixture_state.last_callback_result = result;
     ReleaseSRWLockExclusive(&state_lock);
     return result;
+}
+
+[[nodiscard]] DWORD record(const callback_id id,
+    const input_next_xinput_flavor flavor,
+    const std::array<std::uintptr_t, 6U>& arguments) noexcept {
+    return record(id, flavor, arguments, expected_result(id));
 }
 
 [[nodiscard]] DWORD WINAPI get_state(const input_next_xinput_flavor flavor,
@@ -73,10 +79,41 @@ void WINAPI enable(const input_next_xinput_flavor flavor, const BOOL enabled) no
     static_cast<void>(record(callback_id::enable, flavor, {static_cast<std::uintptr_t>(enabled)}));
 }
 
+[[nodiscard]] query_mode current_mode() noexcept {
+    AcquireSRWLockExclusive(&state_lock);
+    const auto mode = configured_mode;
+    ReleaseSRWLockExclusive(&state_lock);
+    return mode;
+}
+
 [[nodiscard]] DWORD WINAPI get_battery_information(const input_next_xinput_flavor flavor,
     const DWORD user_index,
     const BYTE device_type,
     XINPUT_BATTERY_INFORMATION* const battery) noexcept {
+    const auto mode = current_mode();
+    if (mode == query_mode::legacy_v1_semantics) {
+        const DWORD legacy_status =
+            device_type != BATTERY_DEVTYPE_GAMEPAD && device_type != BATTERY_DEVTYPE_HEADSET
+                ? ERROR_BAD_ARGUMENTS
+                : ERROR_DEVICE_NOT_CONNECTED;
+        return record(callback_id::get_battery_information,
+            flavor,
+            {static_cast<std::uintptr_t>(user_index),
+                static_cast<std::uintptr_t>(device_type),
+                reinterpret_cast<std::uintptr_t>(battery)},
+            legacy_status);
+    }
+    if (mode == query_mode::battery_gen_failure) {
+        if (battery != nullptr) {
+            *battery = XINPUT_BATTERY_INFORMATION{.BatteryType = 0xEEU, .BatteryLevel = 0xDDU};
+        }
+        return record(callback_id::get_battery_information,
+            flavor,
+            {static_cast<std::uintptr_t>(user_index),
+                static_cast<std::uintptr_t>(device_type),
+                reinterpret_cast<std::uintptr_t>(battery)},
+            ERROR_GEN_FAILURE);
+    }
     return record(callback_id::get_battery_information,
         flavor,
         {static_cast<std::uintptr_t>(user_index),
@@ -88,6 +125,14 @@ void WINAPI enable(const input_next_xinput_flavor flavor, const BOOL enabled) no
     const DWORD user_index,
     const DWORD reserved,
     PXINPUT_KEYSTROKE const keystroke) noexcept {
+    if (current_mode() == query_mode::legacy_v1_semantics) {
+        return record(callback_id::get_keystroke,
+            flavor,
+            {static_cast<std::uintptr_t>(user_index),
+                static_cast<std::uintptr_t>(reserved),
+                reinterpret_cast<std::uintptr_t>(keystroke)},
+            ERROR_DEVICE_NOT_CONNECTED);
+    }
     return record(callback_id::get_keystroke,
         flavor,
         {static_cast<std::uintptr_t>(user_index),
@@ -133,6 +178,40 @@ void WINAPI enable(const input_next_xinput_flavor flavor, const BOOL enabled) no
     const DWORD user_index,
     const DWORD flags,
     inputnext::xinput::capabilities_ex* const capabilities) noexcept {
+    const auto mode = current_mode();
+    if ((mode == query_mode::capabilities_ex_success || mode == query_mode::legacy_v1_semantics) &&
+        capabilities != nullptr) {
+        *capabilities = inputnext::xinput::capabilities_ex{
+            .capabilities =
+                {
+                    .Type = XINPUT_DEVTYPE_GAMEPAD,
+                    .SubType = XINPUT_DEVSUBTYPE_GAMEPAD,
+                    .Flags = XINPUT_CAPS_FFB_SUPPORTED | XINPUT_CAPS_PMD_SUPPORTED |
+                             XINPUT_CAPS_VOICE_SUPPORTED,
+                    .Gamepad =
+                        {
+                            .wButtons = 0xF3FFU,
+                            .bLeftTrigger = 0xFFU,
+                            .bRightTrigger = 0x7FU,
+                            .sThumbLX = -12345,
+                            .sThumbLY = 23456,
+                            .sThumbRX = -32768,
+                            .sThumbRY = 32767,
+                        },
+                    .Vibration = {.wLeftMotorSpeed = 0x1234U, .wRightMotorSpeed = 0x5678U},
+                },
+            .vendor_id = 0x045EU,
+            .product_id = 0x02EAU,
+            .product_version = 0x0301U,
+            .unknown1 = 0xDEADU,
+        };
+        return record(callback_id::get_capabilities_ex,
+            flavor,
+            {static_cast<std::uintptr_t>(user_index),
+                static_cast<std::uintptr_t>(flags),
+                reinterpret_cast<std::uintptr_t>(capabilities)},
+            ERROR_SUCCESS);
+    }
     return record(callback_id::get_capabilities_ex,
         flavor,
         {static_cast<std::uintptr_t>(user_index),
@@ -215,6 +294,9 @@ const input_next_runtime_api_v1 external_callback_api = make_external_callback_a
     case query_mode::valid:
     case query_mode::reenter_same_facade:
     case query_mode::reenter_cross_facade:
+    case query_mode::capabilities_ex_success:
+    case query_mode::legacy_v1_semantics:
+    case query_mode::battery_gen_failure:
         return &valid_api;
     case query_mode::invalid_size:
         return &invalid_size_api;
@@ -285,7 +367,7 @@ extern "C" const input_next_runtime_api_v1* __cdecl input_next_runtime_query_api
 extern "C" BOOL __cdecl inputnext_fixture_configure(const std::uint32_t mode,
     const HMODULE target) noexcept {
     using namespace inputnext::xinput_dll_fixture;
-    if (mode > static_cast<std::uint32_t>(query_mode::external_callback)) {
+    if (mode > static_cast<std::uint32_t>(query_mode::battery_gen_failure)) {
         return FALSE;
     }
     const auto selected_mode = static_cast<query_mode>(mode);

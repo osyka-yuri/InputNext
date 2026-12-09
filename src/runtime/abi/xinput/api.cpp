@@ -9,25 +9,10 @@
 
 #include <cstdint>
 #include <functional>
-#include <optional>
 #include <utility>
 
 namespace inputnext::runtime_detail {
 namespace {
-
-[[nodiscard]] std::optional<xinput::flavor> translate_flavor(
-    const input_next_xinput_flavor flavor) noexcept {
-    switch (flavor) {
-    case INPUT_NEXT_FLAVOR_1_3:
-        return xinput::flavor::v1_3;
-    case INPUT_NEXT_FLAVOR_1_4:
-        return xinput::flavor::v1_4;
-    case INPUT_NEXT_FLAVOR_9_1_0:
-        return xinput::flavor::v9_1_0;
-    default:
-        return std::nullopt;
-    }
-}
 
 struct state_call final {
     input_next_xinput_flavor flavor;
@@ -54,7 +39,9 @@ struct enable_call final {
 
 struct battery_call final {
     input_next_xinput_flavor flavor;
-    xinput_argument_policy::battery_arguments arguments;
+    DWORD user_index;
+    BYTE device_type;
+    XINPUT_BATTERY_INFORMATION* battery;
 };
 
 struct keystroke_call final {
@@ -98,9 +85,11 @@ struct indexed_call final {
 };
 
 template <typename Arguments, typename Validator, typename Operation>
-[[nodiscard]] DWORD
-dispatch_status(const Arguments& arguments, Validator&& validate, Operation&& operation) noexcept {
-    const auto flavor = translate_flavor(arguments.flavor);
+[[nodiscard]] DWORD dispatch_status(const Arguments& arguments,
+    Validator&& validate,
+    Operation&& operation,
+    const DWORD unavailable_status = ERROR_DEVICE_NOT_CONNECTED) noexcept {
+    const auto flavor = xinput_argument_policy::translate_flavor(arguments.flavor);
     if (!flavor) {
         return ERROR_BAD_ARGUMENTS;
     }
@@ -113,7 +102,7 @@ dispatch_status(const Arguments& arguments, Validator&& validate, Operation&& op
         auto* const owner = runtime_bootstrap_owner();
         auto* const service = owner != nullptr ? owner->bootstrap() : nullptr;
         if (service == nullptr) {
-            return ERROR_DEVICE_NOT_CONNECTED;
+            return unavailable_status;
         }
         return std::invoke(std::forward<Operation>(operation), *service, *flavor, arguments);
     } catch (...) {
@@ -122,7 +111,7 @@ dispatch_status(const Arguments& arguments, Validator&& validate, Operation&& op
 }
 
 [[nodiscard]] DWORD enable_status(const enable_call& arguments) noexcept {
-    if (!translate_flavor(arguments.flavor)) {
+    if (!xinput_argument_policy::translate_flavor(arguments.flavor)) {
         return ERROR_BAD_ARGUMENTS;
     }
     const auto argument_status =
@@ -211,18 +200,29 @@ DWORD WINAPI api_get_battery_information(const input_next_xinput_flavor version,
     const BYTE device_type,
     XINPUT_BATTERY_INFORMATION* const battery) noexcept {
     const battery_call arguments{.flavor = version,
-        .arguments = {.user_index = user_index, .device_type = device_type, .battery = battery}};
-    return dispatch_status(
+        .user_index = user_index,
+        .device_type = device_type,
+        .battery = battery};
+    const auto status = dispatch_status(
         arguments,
         [](const battery_call& call) {
-            return xinput_argument_policy::validate_battery_arguments(call.arguments);
+            return xinput_argument_policy::validate_battery_arguments(call.user_index,
+                call.battery);
         },
         [](xinput::service& service, const xinput::flavor flavor, const battery_call& call) {
             return service.get_battery_information(flavor,
-                call.arguments.user_index,
-                call.arguments.device_type,
-                call.arguments.battery);
+                call.user_index,
+                call.device_type,
+                call.battery);
         });
+    if ((status == ERROR_DEVICE_NOT_CONNECTED || status == ERROR_GEN_FAILURE) &&
+        battery != nullptr) {
+        *battery = XINPUT_BATTERY_INFORMATION{
+            .BatteryType = BATTERY_TYPE_DISCONNECTED,
+            .BatteryLevel = BATTERY_LEVEL_EMPTY,
+        };
+    }
+    return status;
 }
 
 DWORD WINAPI api_get_keystroke(const input_next_xinput_flavor version,
@@ -242,7 +242,8 @@ DWORD WINAPI api_get_keystroke(const input_next_xinput_flavor version,
         },
         [](xinput::service& service, const xinput::flavor flavor, const keystroke_call& call) {
             return service.get_keystroke(flavor, call.user_index, call.reserved, call.keystroke);
-        });
+        },
+        user_index == XUSER_INDEX_ANY ? ERROR_EMPTY : ERROR_DEVICE_NOT_CONNECTED);
 }
 
 DWORD WINAPI api_get_audio_device_ids(const input_next_xinput_flavor version,
@@ -261,7 +262,12 @@ DWORD WINAPI api_get_audio_device_ids(const input_next_xinput_flavor version,
         arguments,
         [](const audio_device_ids_call& call) {
             return xinput_argument_policy::validate_audio_device_ids_arguments(
-                {.flavor = call.flavor, .user_index = call.user_index});
+                {.flavor = call.flavor,
+                    .user_index = call.user_index,
+                    .render_id = call.render_device_id,
+                    .render_count = call.render_count,
+                    .capture_id = call.capture_device_id,
+                    .capture_count = call.capture_count});
         },
         [](xinput::service& service,
             const xinput::flavor flavor,
@@ -288,7 +294,10 @@ DWORD WINAPI api_get_dsound_audio_device_guids(const input_next_xinput_flavor ve
         arguments,
         [](const dsound_audio_device_guids_call& call) {
             return xinput_argument_policy::validate_dsound_audio_device_guids_arguments(
-                {.flavor = call.flavor, .user_index = call.user_index});
+                {.flavor = call.flavor,
+                    .user_index = call.user_index,
+                    .render_guid = call.render_guid,
+                    .capture_guid = call.capture_guid});
         },
         [](xinput::service& service,
             const xinput::flavor flavor,
@@ -350,7 +359,8 @@ DWORD WINAPI api_wait_for_guide_button(const input_next_xinput_flavor version,
     return dispatch_status(
         arguments,
         [](const guide_wait_call& call) {
-            return xinput_argument_policy::validate_guide_wait_arguments(call.user_index);
+            return xinput_argument_policy::validate_guide_wait_arguments(
+                {.user_index = call.user_index, .context = call.context});
         },
         [](xinput::service& service, const xinput::flavor flavor, const guide_wait_call& call) {
             return guide_wait_status(service, flavor, call.user_index);

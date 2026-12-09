@@ -1,0 +1,7 @@
+LIBRARY "inputnext_runtime"
+EXPORTS
+    input_next_runtime_query_api @1
+    inputnext_controlled_runtime_is_ready @50
+    inputnext_controlled_runtime_connect_device @51
+    inputnext_controlled_runtime_disconnect_device @52
+    inputnext_controlled_runtime_shutdown @53

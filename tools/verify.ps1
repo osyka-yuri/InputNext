@@ -3,10 +3,11 @@
 [CmdletBinding()]
 param(
     [ValidateSet('x64', 'x86')][string]$Architecture = 'x64',
-    [ValidateSet('Default', 'Analyze', 'Address', 'Undefined')][string]$NativeProfile = 'Default',
+    [ValidateSet('Default', 'Release', 'Analyze', 'Address', 'Undefined')][string]$NativeProfile = 'Default',
     [string]$TestRegex,
     [switch]$CheckQuality,
-    [switch]$IncludeStress
+    [switch]$IncludeStress,
+    [switch]$RequireDxsdkReferences
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,6 +29,9 @@ $preset = switch ($NativeProfile) {
     }
     Address {
         "windows-$Architecture-asan"
+    }
+    Release {
+        "windows-$Architecture-release"
     }
     Undefined {
         'windows-x64-ubsan'
@@ -60,13 +64,17 @@ try {
     }
     $tidy = ($CheckQuality -and $NativeProfile -eq 'Default') ? 'ON' : 'OFF'
     $stress = $IncludeStress ? 'ON' : 'OFF'
+    $requireDxsdk = $RequireDxsdkReferences.IsPresent -or ($NativeProfile -eq 'Release')
+    $dxsdkFlag = $requireDxsdk ? 'ON' : 'OFF'
     $nativePath = $env:PATH
+    $previousDxsdkRequirement = $env:INPUTNEXT_REQUIRE_DXSDK_REFERENCES
     try {
         foreach ($nativePreset in $nativePresets) {
             $configureArguments = @(
                 '--preset', $nativePreset,
                 "-DINPUTNEXT_ENABLE_CLANG_TIDY=$tidy",
-                "-DINPUTNEXT_BUILD_STRESS_TESTS=$stress"
+                "-DINPUTNEXT_BUILD_STRESS_TESTS=$stress",
+                "-DINPUTNEXT_REQUIRE_DXSDK_REFERENCES=$dxsdkFlag"
             )
             $configureLog = "configure-$($nativePreset.Substring('windows-'.Length)).log"
             Invoke-VerificationStep -Program cmake -Arguments $configureArguments -LogName $configureLog
@@ -92,6 +100,9 @@ try {
             $buildArguments = @('--build', '--preset', $nativePreset)
             Invoke-VerificationStep -Program cmake -Arguments $buildArguments -LogName $buildLog
         }
+        if ($requireDxsdk) {
+            $env:INPUTNEXT_REQUIRE_DXSDK_REFERENCES = '1'
+        }
         $testArguments = @('--preset', $preset, '--output-junit', (Join-Path $resultRoot 'ctest.xml'))
         if ($TestRegex) {
             $testArguments += @('-R', $TestRegex)
@@ -99,6 +110,7 @@ try {
         Invoke-VerificationStep -Program ctest -Arguments $testArguments -LogName 'test.log'
     } finally {
         $env:PATH = $nativePath
+        $env:INPUTNEXT_REQUIRE_DXSDK_REFERENCES = $previousDxsdkRequirement
     }
     Write-Information "Results: $resultRoot" -InformationAction Continue
 } finally {

@@ -38,6 +38,9 @@ struct child_result final {
 [[nodiscard]] child_result run_probe(std::vector<std::wstring> arguments,
     std::chrono::milliseconds timeout,
     std::filesystem::path working_directory = {});
+[[nodiscard]] child_result run_diff_probe(std::vector<std::wstring> arguments,
+    std::chrono::milliseconds timeout,
+    std::filesystem::path working_directory = {});
 [[nodiscard]] child_result run_import_probe(const std::filesystem::path& executable,
     std::chrono::milliseconds timeout,
     std::filesystem::path working_directory = {});

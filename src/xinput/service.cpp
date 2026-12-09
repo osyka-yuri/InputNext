@@ -3,6 +3,7 @@
 #include "keystroke_tracker.hpp"
 #include "service_state.hpp"
 #include "translation.hpp"
+#include "validation.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/error.hpp>
 #include <inputnext/focus.hpp>
@@ -406,8 +407,8 @@ DWORD service::get_state(flavor /*version*/,
     DWORD user_index,
     XINPUT_STATE* state,
     bool include_guide) {
-    if (user_index >= implementation_->positions.size() || state == nullptr) {
-        return ERROR_BAD_ARGUMENTS;
+    if (const auto status = validate_indexed_pointer(user_index, state); status != ERROR_SUCCESS) {
+        return status;
     }
 
     implementation::prepared_state_read prepared{};

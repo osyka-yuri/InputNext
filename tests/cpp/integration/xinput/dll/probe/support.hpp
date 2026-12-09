@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fixtures/table_fixture_protocol.hpp"
+#include "ms_xinput_capabilities_ex.hpp"
 #include "runtime/abi/xinput/api.hpp"
 
 #include <Windows.h>
@@ -8,10 +9,12 @@
 
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <initializer_list>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 namespace inputnext::xinput_dll_probe {
@@ -76,6 +79,8 @@ template <typename Function>
     return function;
 }
 
+using inputnext::xinput_test::ms_xinput_capabilities_ex;
+
 using get_state_fn = DWORD(WINAPI*)(DWORD, XINPUT_STATE*) noexcept;
 using api_table_fn = const input_next_runtime_api_v1*(__cdecl*)() noexcept;
 
@@ -89,6 +94,23 @@ struct ar1_rejection_request final {
     std::filesystem::path directory;
     std::filesystem::path valid_fixture;
 };
+
+template <typename ValueType>
+[[nodiscard]] std::array<unsigned char, sizeof(ValueType)> snapshot_raw_bytes(
+    const ValueType& value) noexcept {
+    static_assert(std::is_trivially_copyable_v<ValueType>);
+    std::array<unsigned char, sizeof(ValueType)> raw_bytes{};
+    std::memcpy(raw_bytes.data(), &value, sizeof(raw_bytes));
+    return raw_bytes;
+}
+
+template <typename ValueType>
+void fill_raw_bytes(ValueType& value, const unsigned char fill_byte) noexcept {
+    static_assert(std::is_trivially_copyable_v<ValueType>);
+    std::array<unsigned char, sizeof(ValueType)> raw_bytes{};
+    raw_bytes.fill(fill_byte);
+    std::memcpy(&value, raw_bytes.data(), raw_bytes.size());
+}
 
 [[nodiscard]] std::wstring extended_path(std::wstring path);
 [[nodiscard]] module_handle load_library(const std::filesystem::path& path);

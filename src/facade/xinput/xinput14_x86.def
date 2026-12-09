@@ -11,4 +11,4 @@ EXPORTS
     XInputWaitForGuideButton=_InputNextXInputWaitForGuideButton@12 @101 NONAME
     XInputCancelGuideButtonWait=_InputNextXInputCancelGuideButtonWait@4 @102 NONAME
     XInputPowerOffController=_InputNextXInputPowerOffController@4 @103 NONAME
-    XInputGetCapabilitiesEx=_InputNextXInputGetCapabilitiesEx@12 @108 NONAME
+    XInputGetCapabilitiesEx=_InputNextXInputGetCapabilitiesEx@16 @108 NONAME

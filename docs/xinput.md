@@ -52,9 +52,9 @@ Dynamic capabilities report the low-frequency left motor and high-frequency righ
 
 Metadata sources validate headset association for the exact device and endpoint direction. Endpoint IDs and DirectSound GUIDs are independently available: a validated nonzero GUID remains usable when its endpoint ID is unavailable, and either identifier can establish voice support. Absent or ambiguous associations cannot supply available identifiers. Missing native IDs and GUIDs project zero; absent endpoint IDs are empty, and unsupported capability flags stay clear.
 
-GameInput battery telemetry is unavailable; USB projects wired/empty battery status, while other transports project unknown/empty. Headset battery status is disconnected/empty.
+GameInput battery telemetry is unavailable; USB projects wired/empty battery status, while other transports project unknown/empty. Headset battery status is disconnected/empty. Valid battery queries for disconnected slots, unknown `device_type` values, or metadata/capture failures zero the output buffer (`BATTERY_TYPE_DISCONNECTED`, `BATTERY_LEVEL_EMPTY`) and return `ERROR_DEVICE_NOT_CONNECTED`.
 
-Audio counts use UTF-16 code units and include the terminator for nonempty IDs. An absent endpoint has count zero. A null count skips that endpoint; a null buffer with a count requests its size. Render is processed before capture. A short buffer receives the required count without changing its string; earlier endpoint writes remain. Optional write flags describe the count and buffer writes, including partial failures.
+Audio counts use UTF-16 code units and include the terminator for nonempty IDs. An absent endpoint has count zero. `get_audio_device_ids` requires at least one non-null count pointer and rejects any buffer whose paired count pointer is null (`ERROR_BAD_ARGUMENTS`); otherwise a null count skips that endpoint and a null buffer with a count requests its size. `get_dsound_audio_device_guids` requires both `render_guid` and `capture_guid` (`ERROR_BAD_ARGUMENTS`). Render is processed before capture. A short buffer receives the required count without changing its string; earlier endpoint writes remain. Optional write flags describe the count and buffer writes, including partial failures.
 
 ## GameInput composition and diagnostic
 

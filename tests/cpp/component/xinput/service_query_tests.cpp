@@ -56,17 +56,69 @@ TEST_CASE("query validation, fixed projections, failures, and focus independence
                 &battery) == ERROR_SUCCESS);
     CHECK(battery.BatteryType == BATTERY_TYPE_DISCONNECTED);
     CHECK(battery.BatteryLevel == BATTERY_LEVEL_EMPTY);
+    battery.BatteryType = 0xA5U;
+    battery.BatteryLevel = 0x5AU;
+    CHECK(service.get_battery_information(xinput::flavor::v1_4,
+              occupant.user_index,
+              static_cast<BYTE>(0xFFU),
+              &battery) == ERROR_DEVICE_NOT_CONNECTED);
+    CHECK(battery.BatteryType == BATTERY_TYPE_DISCONNECTED);
+    CHECK(battery.BatteryLevel == BATTERY_LEVEL_EMPTY);
+    battery.BatteryType = 0xA5U;
+    battery.BatteryLevel = 0x5AU;
+    CHECK(service.get_battery_information(xinput::flavor::v1_4,
+              occupant.user_index + 1U,
+              BATTERY_DEVTYPE_GAMEPAD,
+              &battery) == ERROR_DEVICE_NOT_CONNECTED);
+    CHECK(battery.BatteryType == BATTERY_TYPE_DISCONNECTED);
+    CHECK(battery.BatteryLevel == BATTERY_LEVEL_EMPTY);
+    battery.BatteryType = 0xA5U;
+    battery.BatteryLevel = 0x5AU;
+    CHECK(service.get_battery_information(xinput::flavor::v1_4,
+              4U,
+              BATTERY_DEVTYPE_GAMEPAD,
+              &battery) == ERROR_BAD_ARGUMENTS);
+    CHECK(battery.BatteryType == 0xA5U);
+    CHECK(battery.BatteryLevel == 0x5AU);
     CHECK(metadata.calls() == 0U);
     CHECK(service
               .get_audio_device_ids(xinput::flavor::v1_3, 4U, nullptr, nullptr, nullptr, nullptr) ==
           ERROR_NOT_SUPPORTED);
+    CHECK(service.get_audio_device_ids(xinput::flavor::v1_4,
+              occupant.user_index,
+              nullptr,
+              nullptr,
+              nullptr,
+              nullptr) == ERROR_BAD_ARGUMENTS);
+    wchar_t endpoint_char = L'E';
+    UINT endpoint_count = 1U;
+    CHECK(service.get_audio_device_ids(xinput::flavor::v1_4,
+              occupant.user_index,
+              &endpoint_char,
+              nullptr,
+              nullptr,
+              &endpoint_count) == ERROR_BAD_ARGUMENTS);
+    CHECK(service.get_audio_device_ids(xinput::flavor::v1_4,
+              occupant.user_index,
+              nullptr,
+              &endpoint_count,
+              &endpoint_char,
+              nullptr) == ERROR_BAD_ARGUMENTS);
     CHECK(service.get_dsound_audio_device_guids(xinput::flavor::v1_4, 4U, nullptr, nullptr) ==
           ERROR_NOT_SUPPORTED);
-    CHECK(metadata.calls() == 0U);
-    REQUIRE(service.get_dsound_audio_device_guids(xinput::flavor::v1_3,
-                occupant.user_index,
-                nullptr,
-                nullptr) == ERROR_SUCCESS);
+    CHECK(service.get_dsound_audio_device_guids(xinput::flavor::v1_3,
+              occupant.user_index,
+              nullptr,
+              nullptr) == ERROR_BAD_ARGUMENTS);
+    GUID valid_guid{};
+    CHECK(service.get_dsound_audio_device_guids(xinput::flavor::v1_3,
+              occupant.user_index,
+              &valid_guid,
+              nullptr) == ERROR_BAD_ARGUMENTS);
+    CHECK(service.get_dsound_audio_device_guids(xinput::flavor::v1_3,
+              occupant.user_index,
+              nullptr,
+              &valid_guid) == ERROR_BAD_ARGUMENTS);
     CHECK(metadata.calls() == 0U);
 
     capabilities.Type = 0xAAU;

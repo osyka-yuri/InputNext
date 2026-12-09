@@ -1,10 +1,11 @@
 #include "support.hpp"
 
 #include "fixtures/table_fixture_protocol.hpp"
-#include <inputnext/xinput_types.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <iostream>
 
@@ -115,16 +116,106 @@ namespace inputnext::xinput_dll_probe {
         1U,
         {1U, reinterpret_cast<std::uintptr_t>(&state)});
 
-    const auto get_capabilities_ex = load_ordinal_function<DWORD(
-        WINAPI*)(DWORD, DWORD, inputnext::xinput::capabilities_ex*) noexcept>(facade14.get(), 108U);
-    inputnext::xinput::capabilities_ex capabilities_ex{};
-    require(get_capabilities_ex(2U, XINPUT_FLAG_GAMEPAD, &capabilities_ex) ==
+    const auto get_capabilities_ex =
+        load_ordinal_function<DWORD(WINAPI*)(DWORD, DWORD, DWORD, void*) noexcept>(facade14.get(),
+            108U);
+
+    struct guarded_capabilities_ex final {
+        std::array<std::byte, 16U> head{};
+        ms_xinput_capabilities_ex value{};
+        std::array<std::byte, 16U> tail{};
+    };
+
+    guarded_capabilities_ex guarded_caps{};
+    fill_raw_bytes(guarded_caps, 0xA5U);
+    guarded_capabilities_ex expected_untouched{};
+    fill_raw_bytes(expected_untouched, 0xA5U);
+
+    require(get_capabilities_ex(1U, 2U, XINPUT_FLAG_GAMEPAD, &guarded_caps.value) ==
                 expected_result(callback_id::get_capabilities_ex),
         "GetCapabilitiesEx did not return the fixture callback result");
-    expect_last_callback(get_snapshot,
-        callback_id::get_capabilities_ex,
-        1U,
-        {2U, XINPUT_FLAG_GAMEPAD, reinterpret_cast<std::uintptr_t>(&capabilities_ex)});
+    snapshot capabilities_snapshot{};
+    require(get_snapshot(&capabilities_snapshot) != FALSE &&
+                capabilities_snapshot.last_callback ==
+                    static_cast<std::uint32_t>(callback_id::get_capabilities_ex) &&
+                capabilities_snapshot.last_flavor == 1U &&
+                capabilities_snapshot.last_arguments[0U] == 2U &&
+                capabilities_snapshot.last_arguments[1U] == XINPUT_FLAG_GAMEPAD &&
+                capabilities_snapshot.last_arguments[2U] != 0U &&
+                capabilities_snapshot.last_arguments[2U] !=
+                    reinterpret_cast<std::uintptr_t>(&guarded_caps.value),
+        "GetCapabilitiesEx did not adapt the 28-byte runtime DTO buffer cleanly");
+    require(snapshot_raw_bytes(guarded_caps) == snapshot_raw_bytes(expected_untouched),
+        "GetCapabilitiesEx modified caller memory on non-success runtime result");
+
+    require(configure_fixture(runtime.get(), query_mode::capabilities_ex_success),
+        "could not switch fixture to capabilities_ex_success mode");
+    fill_raw_bytes(guarded_caps, 0xA5U);
+    require(get_capabilities_ex(1U, 2U, XINPUT_FLAG_GAMEPAD, &guarded_caps.value) == ERROR_SUCCESS,
+        "GetCapabilitiesEx did not succeed when fixture returned ERROR_SUCCESS");
+    std::array<std::byte, sizeof(ms_xinput_capabilities_ex)> converted_bytes{};
+    std::memcpy(converted_bytes.data(), &guarded_caps.value, sizeof(ms_xinput_capabilities_ex));
+    require(guarded_caps.value.Capabilities.Type == XINPUT_DEVTYPE_GAMEPAD &&
+                guarded_caps.value.Capabilities.SubType == XINPUT_DEVSUBTYPE_GAMEPAD &&
+                guarded_caps.value.Capabilities.Flags ==
+                    (XINPUT_CAPS_FFB_SUPPORTED | XINPUT_CAPS_PMD_SUPPORTED |
+                        XINPUT_CAPS_VOICE_SUPPORTED) &&
+                guarded_caps.value.Capabilities.Gamepad.wButtons == 0xF3FFU &&
+                guarded_caps.value.Capabilities.Gamepad.bLeftTrigger == 0xFFU &&
+                guarded_caps.value.Capabilities.Gamepad.bRightTrigger == 0x7FU &&
+                guarded_caps.value.Capabilities.Gamepad.sThumbLX == -12345 &&
+                guarded_caps.value.Capabilities.Gamepad.sThumbLY == 23456 &&
+                guarded_caps.value.Capabilities.Gamepad.sThumbRX == -32768 &&
+                guarded_caps.value.Capabilities.Gamepad.sThumbRY == 32767 &&
+                guarded_caps.value.Capabilities.Vibration.wLeftMotorSpeed == 0x1234U &&
+                guarded_caps.value.Capabilities.Vibration.wRightMotorSpeed == 0x5678U &&
+                guarded_caps.value.VendorId == 0x045EU && guarded_caps.value.ProductId == 0x02EAU &&
+                guarded_caps.value.RevisionVersion == 0x0301U &&
+                converted_bytes[0x1aU] == std::byte{0} && converted_bytes[0x1bU] == std::byte{0} &&
+                guarded_caps.value.reserved_a4 == 0U,
+        "GetCapabilitiesEx converted 28-byte DTO to 32-byte structure incorrectly");
+    require(guarded_caps.head == expected_untouched.head &&
+                guarded_caps.tail == expected_untouched.tail,
+        "GetCapabilitiesEx wrote outside the 32-byte external buffer boundary");
+
+    // Verify facade semantics when paired with a legacy abi_version=1 runtime
+    // (legacy_v1_semantics mode).
+    require(configure_fixture(runtime.get(), query_mode::legacy_v1_semantics),
+        "could not switch fixture to legacy_v1_semantics mode");
+    battery.BatteryType = 0xA3U;
+    battery.BatteryLevel = 0x5CU;
+    require(get_battery(0U, static_cast<BYTE>(0xFFU), &battery) == ERROR_BAD_ARGUMENTS,
+        "New facade + legacy v1 runtime did not preserve runtime ERROR_BAD_ARGUMENTS status");
+    require(battery.BatteryType == BATTERY_TYPE_DISCONNECTED &&
+                battery.BatteryLevel == BATTERY_LEVEL_EMPTY,
+        "New facade did not zero battery buffer after unsuccessful legacy v1 runtime call");
+    XINPUT_KEYSTROKE any_keystroke{};
+    require(get_keystroke(0xFFU, 0U, &any_keystroke) == ERROR_DEVICE_NOT_CONNECTED,
+        "New facade + legacy v1 runtime did not surface legacy disconnected status");
+    fill_raw_bytes(guarded_caps, 0xA5U);
+    require(get_capabilities_ex(1U, 0U, 0U, &guarded_caps.value) == ERROR_SUCCESS &&
+                guarded_caps.value.VendorId == 0x045EU &&
+                guarded_caps.head == expected_untouched.head &&
+                guarded_caps.tail == expected_untouched.tail,
+        "New facade + legacy v1 runtime did not convert 28-byte DTO to 32-byte layout cleanly");
+    require(configure_fixture(runtime.get(), query_mode::battery_gen_failure),
+        "could not switch fixture to battery_gen_failure mode");
+    battery.BatteryType = 0xA3U;
+    battery.BatteryLevel = 0x5CU;
+    require(get_battery(0U, BATTERY_DEVTYPE_GAMEPAD, &battery) == ERROR_GEN_FAILURE,
+        "GetBatteryInformation did not preserve runtime ERROR_GEN_FAILURE status");
+    require(battery.BatteryType == BATTERY_TYPE_DISCONNECTED &&
+                battery.BatteryLevel == BATTERY_LEVEL_EMPTY,
+        "GetBatteryInformation did not clear battery buffer on runtime ERROR_GEN_FAILURE");
+    battery.BatteryType = 0xA3U;
+    battery.BatteryLevel = 0x5CU;
+    require(get_battery(XUSER_MAX_COUNT, BATTERY_DEVTYPE_GAMEPAD, &battery) == ERROR_BAD_ARGUMENTS,
+        "GetBatteryInformation did not reject invalid index during battery_gen_failure mode");
+    require(battery.BatteryType == 0xA3U && battery.BatteryLevel == 0x5CU,
+        "GetBatteryInformation touched caller buffer on invalid index");
+
+    require(configure_fixture(runtime.get(), query_mode::valid),
+        "could not restore fixture mode after legacy_v1_semantics");
 
     const auto wait_for_guide =
         load_ordinal_function<DWORD(WINAPI*)(DWORD, DWORD, LPVOID) noexcept>(facade14.get(), 101U);

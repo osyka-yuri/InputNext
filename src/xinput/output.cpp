@@ -2,6 +2,7 @@
 
 #include "output/xinput/rumble.hpp"
 #include "service_state.hpp"
+#include "validation.hpp"
 #include <inputnext/focus.hpp>
 #include <inputnext/input_binding.hpp>
 #include <inputnext/xinput.hpp>
@@ -186,8 +187,9 @@ DWORD service::implementation::prepare_rumble_request(DWORD user_index,
     const XINPUT_VIBRATION* vibration,
     prepared_rumble_request& prepared) {
     prepared = prepared_rumble_request{};
-    if (user_index >= positions.size() || vibration == nullptr) {
-        return ERROR_BAD_ARGUMENTS;
+    if (const auto status = validate_indexed_pointer(user_index, vibration);
+        status != ERROR_SUCCESS) {
+        return status;
     }
 
     std::optional<read_pin> capture_pin;

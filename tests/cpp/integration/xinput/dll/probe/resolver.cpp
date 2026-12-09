@@ -126,6 +126,47 @@ namespace inputnext::xinput_dll_probe {
         "missing query export did not fail closed");
     require(state_is_unchanged(state, before), "missing-query fallback changed output");
 
+    const auto get_battery =
+        load_named_function<DWORD(WINAPI*)(DWORD, BYTE, XINPUT_BATTERY_INFORMATION*) noexcept>(
+            facade.get(),
+            "XInputGetBatteryInformation");
+    XINPUT_BATTERY_INFORMATION missing_battery{.BatteryType = 0xA3U, .BatteryLevel = 0x5CU};
+    require(get_battery(0U, static_cast<BYTE>(0xFFU), &missing_battery) ==
+                ERROR_DEVICE_NOT_CONNECTED,
+        "battery missing-query fallback did not return ERROR_DEVICE_NOT_CONNECTED");
+    require(missing_battery.BatteryType == BATTERY_TYPE_DISCONNECTED &&
+                missing_battery.BatteryLevel == BATTERY_LEVEL_EMPTY,
+        "battery missing-query fallback did not zero battery buffer");
+
+    const auto get_keystroke =
+        load_named_function<DWORD(WINAPI*)(DWORD, DWORD, PXINPUT_KEYSTROKE) noexcept>(facade.get(),
+            "XInputGetKeystroke");
+    XINPUT_KEYSTROKE missing_keystroke{};
+    std::memset(&missing_keystroke, 0x6B, sizeof(missing_keystroke));
+    XINPUT_KEYSTROKE missing_keystroke_before{};
+    std::memcpy(&missing_keystroke_before, &missing_keystroke, sizeof(missing_keystroke_before));
+    require(get_keystroke(XUSER_INDEX_ANY, 0U, &missing_keystroke) == ERROR_EMPTY,
+        "keystroke XUSER_INDEX_ANY missing-query fallback did not return ERROR_EMPTY");
+    require(get_keystroke(0U, 0U, &missing_keystroke) == ERROR_DEVICE_NOT_CONNECTED,
+        "keystroke specific missing-query fallback did not return ERROR_DEVICE_NOT_CONNECTED");
+    require(std::memcmp(&missing_keystroke, &missing_keystroke_before, sizeof(missing_keystroke)) ==
+                0,
+        "keystroke missing-query fallback modified caller output");
+
+    const auto get_capabilities_ex =
+        load_ordinal_function<DWORD(WINAPI*)(DWORD, DWORD, DWORD, void*) noexcept>(facade.get(),
+            108U);
+    ms_xinput_capabilities_ex missing_caps{};
+    std::memset(&missing_caps, 0xA5, sizeof(missing_caps));
+    ms_xinput_capabilities_ex missing_caps_before{};
+    std::memcpy(&missing_caps_before, &missing_caps, sizeof(missing_caps_before));
+    require(get_capabilities_ex(0U, 0U, 0U, &missing_caps) == ERROR_INVALID_DATA,
+        "GetCapabilitiesEx missing-query fallback did not reject version 0");
+    require(get_capabilities_ex(1U, 0U, 0U, &missing_caps) == ERROR_DEVICE_NOT_CONNECTED,
+        "GetCapabilitiesEx missing-query fallback did not fail closed on version 1");
+    require(snapshot_raw_bytes(missing_caps) == snapshot_raw_bytes(missing_caps_before),
+        "GetCapabilitiesEx missing-query fallback modified caller output");
+
     const auto wait_for_guide =
         load_ordinal_function<DWORD(WINAPI*)(DWORD, DWORD, LPVOID) noexcept>(facade.get(), 101U);
     std::uintptr_t invalid_context_storage{};
@@ -144,6 +185,67 @@ namespace inputnext::xinput_dll_probe {
     require(power_off(XUSER_MAX_COUNT) == ERROR_BAD_ARGUMENTS &&
                 power_off(0U) == ERROR_NOT_SUPPORTED,
         "power-off fallback did not preserve index precedence");
+
+    const auto get_caps13 =
+        load_named_function<DWORD(WINAPI*)(DWORD, DWORD, XINPUT_CAPABILITIES*) noexcept>(
+            facade13.get(),
+            "XInputGetCapabilities");
+    XINPUT_CAPABILITIES missing_caps13{};
+    std::memset(&missing_caps13, 0x4DU, sizeof(missing_caps13));
+    const auto missing_caps13_before = snapshot_raw_bytes(missing_caps13);
+    require(get_caps13(0U, XINPUT_FLAG_GAMEPAD, &missing_caps13) == ERROR_DEVICE_NOT_CONNECTED,
+        "XInput 1.3 GetCapabilities missing-query fallback did not return not-connected");
+    require(snapshot_raw_bytes(missing_caps13) == missing_caps13_before,
+        "XInput 1.3 GetCapabilities missing-query fallback modified caller output");
+
+    const auto get_battery13 =
+        load_named_function<DWORD(WINAPI*)(DWORD, BYTE, XINPUT_BATTERY_INFORMATION*) noexcept>(
+            facade13.get(),
+            "XInputGetBatteryInformation");
+    XINPUT_BATTERY_INFORMATION missing_battery13{.BatteryType = 0x5CU, .BatteryLevel = 0x3AU};
+    require(get_battery13(0U, static_cast<BYTE>(0xFFU), &missing_battery13) ==
+                ERROR_DEVICE_NOT_CONNECTED,
+        "XInput 1.3 battery missing-query fallback did not return ERROR_DEVICE_NOT_CONNECTED");
+    require(missing_battery13.BatteryType == BATTERY_TYPE_DISCONNECTED &&
+                missing_battery13.BatteryLevel == BATTERY_LEVEL_EMPTY,
+        "XInput 1.3 battery missing-query fallback did not zero battery buffer");
+
+    const auto get_keystroke13 =
+        load_named_function<DWORD(WINAPI*)(DWORD, DWORD, PXINPUT_KEYSTROKE) noexcept>(
+            facade13.get(),
+            "XInputGetKeystroke");
+    XINPUT_KEYSTROKE missing_keystroke13{};
+    std::memset(&missing_keystroke13, 0x39, sizeof(missing_keystroke13));
+    const auto missing_keystroke13_before = snapshot_raw_bytes(missing_keystroke13);
+    require(get_keystroke13(XUSER_INDEX_ANY, 0U, &missing_keystroke13) == ERROR_EMPTY,
+        "XInput 1.3 keystroke XUSER_INDEX_ANY missing-query fallback did not return ERROR_EMPTY");
+    require(get_keystroke13(0U, 0U, &missing_keystroke13) == ERROR_DEVICE_NOT_CONNECTED,
+        "XInput 1.3 keystroke specific missing-query fallback did not return not-connected");
+    require(snapshot_raw_bytes(missing_keystroke13) == missing_keystroke13_before,
+        "XInput 1.3 keystroke missing-query fallback modified caller output");
+
+    const auto get_dsound13 =
+        load_named_function<DWORD(WINAPI*)(DWORD, GUID*, GUID*) noexcept>(facade13.get(),
+            "XInputGetDSoundAudioDeviceGuids");
+    GUID render_guid13{};
+    GUID capture_guid13{};
+    std::memset(&render_guid13, 0x21, sizeof(render_guid13));
+    std::memset(&capture_guid13, 0x43, sizeof(capture_guid13));
+    const auto render_guid13_before = snapshot_raw_bytes(render_guid13);
+    const auto capture_guid13_before = snapshot_raw_bytes(capture_guid13);
+    require(get_dsound13(0U, &render_guid13, nullptr) == ERROR_BAD_ARGUMENTS &&
+                get_dsound13(0U, nullptr, &capture_guid13) == ERROR_BAD_ARGUMENTS &&
+                get_dsound13(0U, &render_guid13, &capture_guid13) == ERROR_DEVICE_NOT_CONNECTED,
+        "XInput 1.3 GetDSoundAudioDeviceGuids missing-query fallback returned unexpected status");
+    require(snapshot_raw_bytes(render_guid13) == render_guid13_before &&
+                snapshot_raw_bytes(capture_guid13) == capture_guid13_before,
+        "XInput 1.3 GetDSoundAudioDeviceGuids missing-query fallback modified caller output");
+
+    const auto wait_guide13 =
+        load_ordinal_function<DWORD(WINAPI*)(DWORD, DWORD, LPVOID) noexcept>(facade13.get(), 101U);
+    require(wait_guide13(0U, 0xFFFF'FFFFU, invalid_context) == ERROR_NOT_SUPPORTED,
+        "XInput 1.3 Guide wait missing-query fallback was not NOT_SUPPORTED");
+
     require(module_not_loaded() != 0U,
         "missing-query failure retained its temporary runtime module reference");
 
@@ -166,12 +268,12 @@ namespace inputnext::xinput_dll_probe {
     check_permissive_calls(facade.get(), get_snapshot);
     snapshot after_14{};
     require(get_snapshot(&after_14) != FALSE && after_14.query_calls == 1U &&
-                after_14.callback_calls == 6U,
+                after_14.callback_calls == 7U,
         "permissive 1.4 calls did not reuse the accepted provider table");
     check_permissive_dsound_call(facade13.get(), get_snapshot);
     snapshot completed{};
     require(get_snapshot(&completed) != FALSE && completed.query_calls >= 1U &&
-                completed.query_calls <= 2U && completed.callback_calls == 7U,
+                completed.query_calls <= 2U && completed.callback_calls == 8U,
         "permissive argument checks did not dispatch through the retried provider");
 
     require(facade.close() && facade13.close(), "could not quiescently unload the retried facades");

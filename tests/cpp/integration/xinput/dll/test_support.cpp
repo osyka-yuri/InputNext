@@ -28,6 +28,42 @@ constinit std::atomic<std::uint32_t> directory_sequence{};
     return current.empty() ? std::filesystem::path{} : current.parent_path() / name;
 }
 
+[[nodiscard]] child_result run_child_process(const std::filesystem::path& executable,
+    std::vector<std::wstring> arguments,
+    const std::chrono::milliseconds timeout,
+    std::filesystem::path working_directory) {
+    if (working_directory.empty()) {
+        working_directory = executable.parent_path();
+    }
+
+    std::ostringstream output;
+    std::ostringstream errors;
+    const auto process =
+        gameinput_detail::run_owned_process({.executable = executable,
+                                                .working_directory = std::move(working_directory),
+                                                .arguments = std::move(arguments),
+                                                .timeout = timeout},
+            {.output = output, .errors = errors});
+    return {.process = process, .output = output.str(), .errors = errors.str()};
+}
+
+[[nodiscard]] child_result run_sibling_tool(const wchar_t* const executable_name,
+    const char* const missing_message,
+    std::vector<std::wstring> arguments,
+    const std::chrono::milliseconds timeout,
+    std::filesystem::path working_directory) {
+    const auto executable = sibling_path(executable_name);
+    if (executable.empty()) {
+        return {.process = {.timed_out = false, .exit_code = 0xFFFF'FFFFUL},
+            .output = missing_message,
+            .errors = {}};
+    }
+    return run_child_process(executable,
+        std::move(arguments),
+        timeout,
+        std::move(working_directory));
+}
+
 } // namespace
 
 temporary_directory::temporary_directory(const wchar_t* const purpose) {
@@ -100,43 +136,27 @@ std::filesystem::path current_executable_path() {
 child_result run_probe(std::vector<std::wstring> arguments,
     const std::chrono::milliseconds timeout,
     std::filesystem::path working_directory) {
-    const auto executable = sibling_path(L"inputnext_xinput_dll_probe.exe");
-    if (executable.empty()) {
-        return {.process = {.timed_out = false, .exit_code = 0xFFFF'FFFFUL},
-            .output = "Could not locate the XInput DLL process probe.",
-            .errors = {}};
-    }
-    if (working_directory.empty()) {
-        working_directory = executable.parent_path();
-    }
+    return run_sibling_tool(L"inputnext_xinput_dll_probe.exe",
+        "Could not locate the XInput DLL process probe.",
+        std::move(arguments),
+        timeout,
+        std::move(working_directory));
+}
 
-    std::ostringstream output;
-    std::ostringstream errors;
-    const auto process =
-        gameinput_detail::run_owned_process({.executable = executable,
-                                                .working_directory = std::move(working_directory),
-                                                .arguments = std::move(arguments),
-                                                .timeout = timeout},
-            {.output = output, .errors = errors});
-    return {.process = process, .output = output.str(), .errors = errors.str()};
+child_result run_diff_probe(std::vector<std::wstring> arguments,
+    const std::chrono::milliseconds timeout,
+    std::filesystem::path working_directory) {
+    return run_sibling_tool(L"inputnext_xinput_diff_probe.exe",
+        "Could not locate the XInput differential ABI probe.",
+        std::move(arguments),
+        timeout,
+        std::move(working_directory));
 }
 
 child_result run_import_probe(const std::filesystem::path& executable,
     const std::chrono::milliseconds timeout,
     std::filesystem::path working_directory) {
-    if (working_directory.empty()) {
-        working_directory = executable.parent_path();
-    }
-
-    std::ostringstream output;
-    std::ostringstream errors;
-    const auto process =
-        gameinput_detail::run_owned_process({.executable = executable,
-                                                .working_directory = std::move(working_directory),
-                                                .arguments = {},
-                                                .timeout = timeout},
-            {.output = output, .errors = errors});
-    return {.process = process, .output = output.str(), .errors = errors.str()};
+    return run_child_process(executable, {}, timeout, std::move(working_directory));
 }
 
 void copy_fixture(const std::filesystem::path& source, const std::filesystem::path& destination) {

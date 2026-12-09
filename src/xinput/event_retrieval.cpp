@@ -1,6 +1,7 @@
 #include <inputnext/xinput.hpp>
 
 #include "service_state.hpp"
+#include "validation.hpp"
 #include <inputnext/input_binding.hpp>
 #include <inputnext/xinput_types.hpp>
 
@@ -89,13 +90,11 @@ DWORD service::get_keystroke(flavor version,
     DWORD user_index,
     DWORD /*reserved*/,
     XINPUT_KEYSTROKE* keystroke) {
-    if (version == flavor::v9_1_0) {
-        return ERROR_NOT_SUPPORTED;
+    if (const auto status = validate_keystroke_query(version, user_index, keystroke);
+        status != ERROR_SUCCESS) {
+        return status;
     }
     constexpr DWORD any_user = 0x000000FFU;
-    if (keystroke == nullptr || (user_index >= 4U && user_index != any_user)) {
-        return ERROR_BAD_ARGUMENTS;
-    }
 
     if (user_index == any_user) {
         std::uint32_t start{};
@@ -105,7 +104,6 @@ DWORD service::get_keystroke(flavor version,
                         ? (*implementation_->last_keystroke_position + 1U) % 4U
                         : 0U;
         }
-        bool any_connected{};
         for (std::uint32_t offset = 0U; offset < 4U; ++offset) {
             const auto position = (start + offset) % 4U;
             XINPUT_KEYSTROKE staged_output{};
@@ -114,9 +112,8 @@ DWORD service::get_keystroke(flavor version,
                 *keystroke = staged_output;
                 return ERROR_SUCCESS;
             }
-            any_connected = connected || any_connected;
         }
-        return any_connected ? ERROR_EMPTY : ERROR_DEVICE_NOT_CONNECTED;
+        return ERROR_EMPTY;
     }
 
     XINPUT_KEYSTROKE staged_output{};

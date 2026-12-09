@@ -12,7 +12,6 @@
     { "ordinal": 100, "name": "XInputGetStateEx", "noname": true },
     { "ordinal": 101, "name": "XInputWaitForGuideButton", "noname": true },
     { "ordinal": 102, "name": "XInputCancelGuideButtonWait", "noname": true },
-    { "ordinal": 103, "name": "XInputPowerOffController", "noname": true },
-    { "ordinal": 108, "name": "XInputGetCapabilitiesEx", "noname": true }
+    { "ordinal": 103, "name": "XInputPowerOffController", "noname": true }
   ]
 }

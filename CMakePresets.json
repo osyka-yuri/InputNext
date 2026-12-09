@@ -43,7 +43,8 @@
       "inherits": "windows-x64",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "INPUTNEXT_BUILD_DIAGNOSTICS": "OFF"
+        "INPUTNEXT_BUILD_DIAGNOSTICS": "OFF",
+        "INPUTNEXT_REQUIRE_DXSDK_REFERENCES": "ON"
       }
     },
     {
@@ -75,7 +76,8 @@
       "inherits": "windows-x86",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "INPUTNEXT_BUILD_DIAGNOSTICS": "OFF"
+        "INPUTNEXT_BUILD_DIAGNOSTICS": "OFF",
+        "INPUTNEXT_REQUIRE_DXSDK_REFERENCES": "ON"
       }
     },
     {
@@ -226,12 +228,18 @@
     {
       "name": "windows-x64-release",
       "inherits": "windows-x64",
-      "configurePreset": "windows-x64-release"
+      "configurePreset": "windows-x64-release",
+      "environment": {
+        "INPUTNEXT_REQUIRE_DXSDK_REFERENCES": "1"
+      }
     },
     {
       "name": "windows-x86-release",
       "inherits": "windows-x86",
-      "configurePreset": "windows-x86-release"
+      "configurePreset": "windows-x86-release",
+      "environment": {
+        "INPUTNEXT_REQUIRE_DXSDK_REFERENCES": "1"
+      }
     },
     {
       "name": "windows-x64",

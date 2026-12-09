@@ -1,7 +1,8 @@
 #include <inputnext/xinput.hpp>
 
 #include "query_projection.hpp"
-#include "service_state.hpp"
+#include "service_state.hpp" // IWYU pragma: keep
+#include "validation.hpp"
 #include <inputnext/device_identity.hpp>
 #include <inputnext/device_metadata.hpp>
 #include <inputnext/input_binding.hpp>
@@ -73,11 +74,9 @@ DWORD service::get_capabilities(flavor version,
     DWORD user_index,
     DWORD flags,
     XINPUT_CAPABILITIES* capabilities) {
-    if (flags != 0U && flags != XINPUT_FLAG_GAMEPAD) {
-        return ERROR_BAD_ARGUMENTS;
-    }
-    if (user_index >= implementation_->positions.size() || capabilities == nullptr) {
-        return ERROR_BAD_ARGUMENTS;
+    if (const auto status = validate_capabilities_query(user_index, flags, capabilities);
+        status != ERROR_SUCCESS) {
+        return status;
     }
 
     auto session = capture_query_session(*implementation_, user_index);
@@ -111,11 +110,9 @@ DWORD service::get_capabilities_ex(flavor /*version*/,
     DWORD user_index,
     DWORD flags,
     capabilities_ex* capabilities) {
-    if (flags != 0U && flags != XINPUT_FLAG_GAMEPAD) {
-        return ERROR_BAD_ARGUMENTS;
-    }
-    if (user_index >= implementation_->positions.size() || capabilities == nullptr) {
-        return ERROR_BAD_ARGUMENTS;
+    if (const auto status = validate_capabilities_query(user_index, flags, capabilities);
+        status != ERROR_SUCCESS) {
+        return status;
     }
 
     auto session = capture_query_session(*implementation_, user_index);
@@ -142,16 +139,24 @@ DWORD service::get_battery_information(flavor /*version*/,
     DWORD user_index,
     BYTE device_type,
     XINPUT_BATTERY_INFORMATION* battery) {
-    if (user_index >= implementation_->positions.size() || battery == nullptr) {
-        return ERROR_BAD_ARGUMENTS;
+    if (const auto status = validate_indexed_pointer(user_index, battery);
+        status != ERROR_SUCCESS) {
+        return status;
     }
+    const auto fail_not_connected = [battery] noexcept {
+        *battery = XINPUT_BATTERY_INFORMATION{
+            .BatteryType = BATTERY_TYPE_DISCONNECTED,
+            .BatteryLevel = BATTERY_LEVEL_EMPTY,
+        };
+        return static_cast<DWORD>(ERROR_DEVICE_NOT_CONNECTED);
+    };
     if (device_type != BATTERY_DEVTYPE_GAMEPAD && device_type != BATTERY_DEVTYPE_HEADSET) {
-        return ERROR_BAD_ARGUMENTS;
+        return fail_not_connected();
     }
 
     auto session = capture_query_session(*implementation_, user_index);
     if (!session.has_value()) {
-        return ERROR_DEVICE_NOT_CONNECTED;
+        return fail_not_connected();
     }
 
     XINPUT_BATTERY_INFORMATION projected{};
@@ -161,14 +166,14 @@ DWORD service::get_battery_information(flavor /*version*/,
     } else {
         auto metadata = query_metadata(*implementation_, session->occupant.target);
         if (!metadata.has_value()) {
-            return ERROR_DEVICE_NOT_CONNECTED;
+            return fail_not_connected();
         }
         projected = detail::gamepad_battery(*metadata);
     }
 
     std::optional<read_pin> final_pin;
     if (!final_query_capture(*implementation_, *session, final_pin)) {
-        return ERROR_DEVICE_NOT_CONNECTED;
+        return fail_not_connected();
     }
     *battery = projected;
     return ERROR_SUCCESS;
@@ -181,11 +186,14 @@ DWORD service::get_audio_device_ids(flavor version,
     LPWSTR capture_id,
     UINT* capture_count,
     std::uint32_t* write_flags) {
-    if (version != flavor::v1_4) {
-        return ERROR_NOT_SUPPORTED;
-    }
-    if (user_index >= implementation_->positions.size()) {
-        return ERROR_BAD_ARGUMENTS;
+    if (const auto status = validate_audio_device_ids_query(version,
+            user_index,
+            render_id,
+            render_count,
+            capture_id,
+            capture_count);
+        status != ERROR_SUCCESS) {
+        return status;
     }
 
     auto session = capture_query_session(*implementation_, user_index);
@@ -193,12 +201,9 @@ DWORD service::get_audio_device_ids(flavor version,
         return ERROR_DEVICE_NOT_CONNECTED;
     }
 
-    std::optional<metadata_snapshot> metadata;
-    if (render_count != nullptr || capture_count != nullptr) {
-        metadata = query_metadata(*implementation_, session->occupant.target);
-        if (!metadata.has_value()) {
-            return ERROR_DEVICE_NOT_CONNECTED;
-        }
+    auto metadata = query_metadata(*implementation_, session->occupant.target);
+    if (!metadata.has_value()) {
+        return ERROR_DEVICE_NOT_CONNECTED;
     }
 
     std::optional<read_pin> final_pin;
@@ -209,9 +214,7 @@ DWORD service::get_audio_device_ids(flavor version,
     if (write_flags != nullptr) {
         *write_flags = 0U;
     }
-    const auto render_endpoint = metadata.has_value()
-                                     ? detail::endpoint_id(metadata->headset_render)
-                                     : std::u16string_view{};
+    const auto render_endpoint = detail::endpoint_id(metadata->headset_render);
     if (detail::write_endpoint(render_endpoint,
             render_id,
             render_count,
@@ -220,9 +223,7 @@ DWORD service::get_audio_device_ids(flavor version,
             write_flags) == detail::endpoint_write_result::insufficient_buffer) {
         return ERROR_INSUFFICIENT_BUFFER;
     }
-    const auto capture_endpoint = metadata.has_value()
-                                      ? detail::endpoint_id(metadata->headset_capture)
-                                      : std::u16string_view{};
+    const auto capture_endpoint = detail::endpoint_id(metadata->headset_capture);
     if (detail::write_endpoint(capture_endpoint,
             capture_id,
             capture_count,
@@ -238,11 +239,12 @@ DWORD service::get_dsound_audio_device_guids(flavor version,
     DWORD user_index,
     GUID* render_guid,
     GUID* capture_guid) {
-    if (version == flavor::v1_4) {
-        return ERROR_NOT_SUPPORTED;
-    }
-    if (user_index >= implementation_->positions.size()) {
-        return ERROR_BAD_ARGUMENTS;
+    if (const auto status = validate_dsound_audio_device_guids_query(version,
+            user_index,
+            render_guid,
+            capture_guid);
+        status != ERROR_SUCCESS) {
+        return status;
     }
 
     auto session = capture_query_session(*implementation_, user_index);
@@ -250,31 +252,20 @@ DWORD service::get_dsound_audio_device_guids(flavor version,
         return ERROR_DEVICE_NOT_CONNECTED;
     }
 
-    std::optional<metadata_snapshot> metadata;
-    if (render_guid != nullptr || capture_guid != nullptr) {
-        metadata = query_metadata(*implementation_, session->occupant.target);
-        if (!metadata.has_value()) {
-            return ERROR_DEVICE_NOT_CONNECTED;
-        }
+    auto metadata = query_metadata(*implementation_, session->occupant.target);
+    if (!metadata.has_value()) {
+        return ERROR_DEVICE_NOT_CONNECTED;
     }
 
-    GUID render{};
-    GUID capture{};
-    if (metadata.has_value()) {
-        render = detail::project_guid(metadata->headset_render.direct_sound_guid);
-        capture = detail::project_guid(metadata->headset_capture.direct_sound_guid);
-    }
+    const auto render = detail::project_guid(metadata->headset_render.direct_sound_guid);
+    const auto capture = detail::project_guid(metadata->headset_capture.direct_sound_guid);
 
     std::optional<read_pin> final_pin;
     if (!final_query_capture(*implementation_, *session, final_pin)) {
         return ERROR_DEVICE_NOT_CONNECTED;
     }
-    if (render_guid != nullptr) {
-        *render_guid = render;
-    }
-    if (capture_guid != nullptr) {
-        *capture_guid = capture;
-    }
+    *render_guid = render;
+    *capture_guid = capture;
     return ERROR_SUCCESS;
 }
 

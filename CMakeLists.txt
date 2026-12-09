@@ -61,6 +61,8 @@ option(INPUTNEXT_BUILD_GAMEINPUT "Build the native GameInput runtime" ON)
 option(INPUTNEXT_BUILD_DIAGNOSTICS "Build the interactive GameInput diagnostic" OFF)
 option(INPUTNEXT_BUILD_PROFILE_VALIDATOR "Build the command-line profile validator" OFF)
 option(INPUTNEXT_BUILD_SDK_EXAMPLES "Build the SDK examples" OFF)
+option(INPUTNEXT_REQUIRE_DXSDK_REFERENCES
+    "Require historical DirectX SDK reference DLLs in XInput differential verification" OFF)
 if(INPUTNEXT_BUILD_DIAGNOSTICS AND NOT INPUTNEXT_BUILD_GAMEINPUT)
     message(FATAL_ERROR "The GameInput diagnostic requires INPUTNEXT_BUILD_GAMEINPUT=ON.")
 endif()

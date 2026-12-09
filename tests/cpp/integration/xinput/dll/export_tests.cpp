@@ -1,6 +1,7 @@
 #include "abi/pe_exports.hpp"
 
 #include "abi_expected_exports.hpp"
+#include "file_identity.hpp"
 #include "filesystem/temporary_directory.hpp"
 #include "probe/import_policy.hpp"
 
@@ -40,7 +41,7 @@ namespace {
 using namespace inputnext::test::abi;
 
 [[nodiscard]] std::filesystem::path bundle_directory() {
-    return std::filesystem::path{INPUTNEXT_XINPUT_BUNDLE_DIRECTORY};
+    return inputnext::xinput_test::utf8_to_native_path(INPUTNEXT_XINPUT_BUNDLE_DIRECTORY);
 }
 
 #if defined(INPUTNEXT_TEST_UBSAN_EXPORTS) && INPUTNEXT_TEST_UBSAN_EXPORTS
