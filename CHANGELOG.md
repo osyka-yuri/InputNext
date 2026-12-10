@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.4.2]
+
+### Fixed
+
+- Fix XInput argument validation and error handling. Correct the extended capabilities ABI (ordinal 108) in XInput 1.4 and remove that export from XInput 1.3.
+- Allow DirectInput 8 to initialize when the system `dinput8.dll` lacks `GetdfDIJoystick`, as on Wine.
+
+### Changed
+
+- Update the bundled Microsoft GameInput runtime to 4.1.324.
+
+### Documentation
+
+- Document how to avoid duplicate GameInput controllers on Wine and Proton.
+
 ## [1.4.1]
 
 ### Fixed
