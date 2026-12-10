@@ -1,0 +1,4 @@
+LIBRARY "dinput8_ordinal1"
+EXPORTS
+    DirectInput8Create=FixtureDirectInput8Create @1
+    FixtureConfigureState=FixtureConfigureState @2 NONAME

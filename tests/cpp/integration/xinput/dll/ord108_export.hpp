@@ -3,7 +3,7 @@
 #include <Windows.h>
 
 #if defined(INPUTNEXT_TEST_UBSAN_EXPORTS) && INPUTNEXT_TEST_UBSAN_EXPORTS
-#    include "abi/pe_exports.hpp"
+#    include "abi/pe_image.hpp"
 #    include "abi/ubsan_runtime_exports.hpp"
 
 #    include <algorithm>

@@ -91,7 +91,7 @@ add_executable(inputnext_xinput_dll_probe
     probe/provider_addresses.cpp
     probe/resolver.cpp
     probe/support.cpp
-    $<$<STREQUAL:${INPUTNEXT_NATIVE_PROFILE},Undefined>:${PROJECT_SOURCE_DIR}/tests/support/abi/pe_exports.cpp>
+    $<$<STREQUAL:${INPUTNEXT_NATIVE_PROFILE},Undefined>:${PROJECT_SOURCE_DIR}/tests/support/abi/pe_image.cpp>
 )
 target_include_directories(inputnext_xinput_dll_probe PRIVATE
     "${PROJECT_SOURCE_DIR}/src"
@@ -113,7 +113,7 @@ add_executable(inputnext_xinput_diff_probe
     diff_probe/main.cpp
     diff_probe/module_identity.cpp
     diff_probe/runtime_abi_probe.cpp
-    $<$<STREQUAL:${INPUTNEXT_NATIVE_PROFILE},Undefined>:${PROJECT_SOURCE_DIR}/tests/support/abi/pe_exports.cpp>
+    $<$<STREQUAL:${INPUTNEXT_NATIVE_PROFILE},Undefined>:${PROJECT_SOURCE_DIR}/tests/support/abi/pe_image.cpp>
 )
 target_include_directories(inputnext_xinput_diff_probe PRIVATE
     "${PROJECT_SOURCE_DIR}/tests/support"
@@ -210,7 +210,7 @@ add_executable(inputnext_xinput_dll_tests
     loading_tests.cpp
     test_support.cpp
     native_prerequisite_tests.cpp
-    "${PROJECT_SOURCE_DIR}/tests/support/abi/pe_exports.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/support/abi/pe_image.cpp"
     "${PROJECT_SOURCE_DIR}/tests/support/abi/pe_export_policy.cpp"
 )
 target_link_libraries(inputnext_xinput_dll_tests PRIVATE

@@ -1,4 +1,4 @@
-#include "pe_exports.hpp"
+#include "pe_image.hpp"
 
 #include <algorithm>
 #include <cstddef>

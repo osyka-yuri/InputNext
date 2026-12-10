@@ -1,0 +1,3 @@
+LIBRARY "dinput8_ordinal6_only"
+EXPORTS
+    GetdfDIJoystick=_FixtureGetdfDIJoystick@0 @6

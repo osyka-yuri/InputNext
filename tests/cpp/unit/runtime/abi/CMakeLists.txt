@@ -1,8 +1,13 @@
-add_executable(inputnext_runtime_abi_unit_tests runtime_api_tests.cpp)
+add_executable(inputnext_runtime_abi_unit_tests
+    runtime_api_tests.cpp
+    pe_image_tests.cpp
+    "${PROJECT_SOURCE_DIR}/tests/support/abi/pe_image.cpp"
+)
 target_link_libraries(inputnext_runtime_abi_unit_tests PRIVATE Catch2::Catch2WithMain)
 target_include_directories(inputnext_runtime_abi_unit_tests PRIVATE
     "${PROJECT_SOURCE_DIR}/include"
     "${PROJECT_SOURCE_DIR}/src"
+    "${PROJECT_SOURCE_DIR}/tests/support"
 )
 inputnext_configure_target(inputnext_runtime_abi_unit_tests)
 

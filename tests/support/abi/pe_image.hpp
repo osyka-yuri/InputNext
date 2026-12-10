@@ -27,9 +27,18 @@ struct pe_export_snapshot final {
     std::vector<pe_export_entry> active_entries;
 };
 
+struct pe_import_snapshot final {
+    std::vector<std::string> imports;
+    std::vector<std::string> delay_imports;
+};
+
 // Reads and validates the PE export structures without applying a product-specific export policy.
 [[nodiscard]] std::string read_pe_exports(const std::filesystem::path& image_path,
     pe_export_snapshot& result);
+
+// Reads and validates ordinary and delay-load PE import module names.
+[[nodiscard]] std::string read_pe_imports(const std::filesystem::path& image_path,
+    pe_import_snapshot& result);
 
 // Checks exact public names, ordinals, NONAME behavior, and public active-entry count.
 [[nodiscard]] std::string verify_public_exports(const pe_export_snapshot& actual,

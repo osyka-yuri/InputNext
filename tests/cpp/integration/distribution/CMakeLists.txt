@@ -9,7 +9,7 @@ include("${abi_support}/manifest.cmake")
 inputnext_generate_abi_expected_header("${generated}/abi_expected_exports.hpp")
 add_executable(inputnext_distribution_probe
     probe.cpp
-    "${abi_support}/pe_exports.cpp"
+    "${abi_support}/pe_image.cpp"
     "${abi_support}/pe_export_policy.cpp"
 )
 target_include_directories(inputnext_distribution_probe PRIVATE

@@ -1,4 +1,4 @@
-#include "abi/pe_exports.hpp"
+#include "abi/pe_image.hpp"
 #include "abi_expected_exports.hpp"
 #include "runtime/abi/dinput/api.hpp"
 
@@ -14,11 +14,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -96,6 +98,22 @@ BOOL CALLBACK collect_native_device_a(const LPCDIDEVICEINSTANCEA instance,
            });
 }
 
+[[nodiscard]] bool equal_ascii_ignore_case(const std::string_view left,
+    const std::string_view right) noexcept {
+    return left.size() == right.size() &&
+           std::ranges::equal(left, right, [](const char first, const char second) {
+               return std::tolower(static_cast<unsigned char>(first)) ==
+                      std::tolower(static_cast<unsigned char>(second));
+           });
+}
+
+[[nodiscard]] bool imports_module_name(const std::span<const std::string> names,
+    const std::string_view expected) noexcept {
+    return std::ranges::any_of(names, [expected](const std::string& candidate) {
+        return equal_ascii_ignore_case(candidate, expected);
+    });
+}
+
 } // namespace
 
 TEST_CASE("dinput.dll.exports_match_system_ordinals_and_defer_registry_changes",
@@ -149,6 +167,16 @@ TEST_CASE("dinput.dll.runtime_private_table_has_the_frozen_shape",
     const auto export_error = verify_exports(runtime_path, inputnext::test::abi::runtime_exports);
     INFO(export_error);
     REQUIRE(export_error.empty());
+
+    inputnext::test::abi::pe_import_snapshot runtime_imports{};
+    const auto import_error = inputnext::test::abi::read_pe_imports(runtime_path, runtime_imports);
+    INFO(import_error);
+    REQUIRE(import_error.empty());
+    CHECK(imports_module_name(runtime_imports.imports, "KERNEL32.dll"));
+    CHECK(imports_module_name(runtime_imports.imports, "USER32.dll"));
+    CHECK(imports_module_name(runtime_imports.imports, "ole32.dll"));
+    CHECK_FALSE(imports_module_name(runtime_imports.imports, "dinput8.dll"));
+    CHECK_FALSE(imports_module_name(runtime_imports.delay_imports, "dinput8.dll"));
 
     HMODULE const runtime = LoadLibraryExW(runtime_path.c_str(),
         nullptr,

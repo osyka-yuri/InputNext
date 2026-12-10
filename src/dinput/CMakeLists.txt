@@ -40,5 +40,6 @@ target_include_directories(inputnext_dinput PUBLIC
 target_link_libraries(inputnext_dinput PUBLIC
     inputnext_dinput_profile inputnext_core inputnext_gameinput_runtime inputnext_focus
     inputnext_output_authority inputnext_output_execution
-    dxguid ole32 user32 bcrypt)
+    dxguid ole32 user32 bcrypt
+    PRIVATE dinput8)
 inputnext_configure_target(inputnext_dinput)

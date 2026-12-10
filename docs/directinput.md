@@ -39,6 +39,13 @@ The facade exports the six standard entry points and ordinals: `DirectInput8Crea
 `DllUnregisterServer` (5), and `GetdfDIJoystick` (6). DirectInput 8 A/W and `IUnknown` are
 supported; older DirectInput interfaces and COM aggregation are rejected.
 
+InputNext dynamically loads the architecture-matched system `dinput8.dll` when needed.
+`DirectInput8Create` (ordinal 1) is required; `GetdfDIJoystick` (ordinal 6) is optional. If
+ordinal 6 is absent, InputNext uses the Windows SDK's static `c_dfDIJoystick` format.
+
+InputNext targets Windows with Microsoft GameInput. Wine and Proton compatibility is not
+guaranteed.
+
 COM objects retain their parents and their exact input connection. The runtime remains
 loaded until process termination. Facade callers retain a module reference through each
 export call; a returned COM object's implementation remains in the shared runtime.

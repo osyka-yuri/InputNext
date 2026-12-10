@@ -6,7 +6,7 @@ inputnext_generate_abi_expected_header(
 
 add_executable(inputnext_dinput_dll_tests
     facade_tests.cpp
-    "${PROJECT_SOURCE_DIR}/tests/support/abi/pe_exports.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/support/abi/pe_image.cpp"
     "${PROJECT_SOURCE_DIR}/tests/support/abi/pe_export_policy.cpp"
 )
 target_include_directories(inputnext_dinput_dll_tests PRIVATE

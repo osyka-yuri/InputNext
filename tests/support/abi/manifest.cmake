@@ -153,7 +153,7 @@ function(inputnext_append_abi_manifest header_variable manifest_path expected_li
 endfunction()
 
 function(inputnext_generate_abi_expected_header output_path)
-    set(_header "#pragma once\n\n#include \"abi/pe_exports.hpp\"\n#include <array>\n\nnamespace inputnext::test::abi {\n\n")
+    set(_header "#pragma once\n\n#include \"abi/pe_image.hpp\"\n#include <array>\n\nnamespace inputnext::test::abi {\n\n")
     inputnext_append_abi_manifest(_header "${PROJECT_SOURCE_DIR}/abi/xinput1_3.json"
         "xinput1_3.dll" xinput13_exports)
     inputnext_append_abi_manifest(_header "${PROJECT_SOURCE_DIR}/abi/xinput1_4.json"

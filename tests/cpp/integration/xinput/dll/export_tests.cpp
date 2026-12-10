@@ -1,4 +1,4 @@
-#include "abi/pe_exports.hpp"
+#include "abi/pe_image.hpp"
 
 #include "abi_expected_exports.hpp"
 #include "file_identity.hpp"

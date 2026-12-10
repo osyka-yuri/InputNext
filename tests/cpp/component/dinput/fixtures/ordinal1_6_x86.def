@@ -1,0 +1,5 @@
+LIBRARY "dinput8_ordinal1_6"
+EXPORTS
+    DirectInput8Create=_FixtureDirectInput8Create@20 @1
+    FixtureConfigureState=_FixtureConfigureState@24 @2 NONAME
+    GetdfDIJoystick=_FixtureGetdfDIJoystick@0 @6

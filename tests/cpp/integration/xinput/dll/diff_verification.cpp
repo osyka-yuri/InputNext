@@ -1,6 +1,6 @@
 #include "diff_verification.hpp"
 
-#include "abi/pe_exports.hpp"
+#include "abi/pe_image.hpp"
 #include "abi_expected_exports.hpp"
 #include "diff_capture_parser.hpp"
 #include "diff_case_specs.hpp"

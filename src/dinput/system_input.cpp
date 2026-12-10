@@ -1,6 +1,7 @@
 #include "system_input.hpp"
 
 #include "native_types.hpp"
+#include "system_input_internal.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
@@ -10,33 +11,14 @@
 #include <new>
 #include <optional>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace inputnext::dinput {
 namespace {
 
-using direct_input8_create_fn = HRESULT(WINAPI*)(HINSTANCE, DWORD, REFIID, void**, IUnknown*);
-using joystick_format_fn = LPCDIDATAFORMAT(WINAPI*)();
-
-struct release_module final {
-    void operator()(HMODULE module) const noexcept { static_cast<void>(FreeLibrary(module)); }
-};
-
-using module_owner = std::unique_ptr<std::remove_pointer_t<HMODULE>, release_module>;
-
-struct provider final {
-    std::mutex gate;
-    module_owner module;
-    direct_input8_create_fn create{};
-    joystick_format_fn joystick_format{};
-    HRESULT status{E_UNEXPECTED};
-    bool attempted{};
-};
-
-[[nodiscard]] provider* process_provider() noexcept {
-    static auto* const value = new (std::nothrow) provider{};
+[[nodiscard]] detail::system_provider* process_provider() noexcept {
+    static auto* const value = new (std::nothrow) detail::system_provider{};
     return value;
 }
 
@@ -57,7 +39,8 @@ struct provider final {
     return GetSystemDirectoryW(path, capacity);
 }
 
-[[nodiscard]] std::expected<HMODULE, HRESULT> load_system_module(std::wstring& expected_path) {
+[[nodiscard]] std::expected<detail::module_owner, HRESULT> load_system_module(
+    std::wstring& expected_path) {
     constexpr std::size_t max_system_directory = 32'767U;
     std::vector<wchar_t> directory(512U, L'\0');
     UINT written{};
@@ -82,9 +65,9 @@ struct provider final {
     }
     expected_path.append(L"dinput8.dll");
 
-    auto* const module =
-        LoadLibraryExW(expected_path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (module == nullptr) {
+    detail::module_owner module{
+        LoadLibraryExW(expected_path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)};
+    if (!module) {
         return std::unexpected{win32_error(GetLastError())};
     }
     return module;
@@ -148,50 +131,107 @@ struct provider final {
                0;
 }
 
-[[nodiscard]] HRESULT ensure_provider(provider& value) noexcept {
+[[nodiscard]] std::expected<detail::module_owner, HRESULT> load_verified_system_module() noexcept {
+    try {
+        std::wstring expected_path;
+        auto loaded = load_system_module(expected_path);
+        if (!loaded.has_value()) {
+            return std::unexpected{loaded.error()};
+        }
+        if (!same_module_path(loaded->get(), expected_path)) {
+            return std::unexpected{HRESULT_FROM_WIN32(ERROR_BAD_EXE_FORMAT)};
+        }
+        return loaded;
+    } catch (const std::bad_alloc&) {
+        return std::unexpected{E_OUTOFMEMORY};
+    } catch (...) {
+        return std::unexpected{E_FAIL};
+    }
+}
+
+[[nodiscard]] HRESULT ensure_provider(detail::system_provider& value) noexcept {
     std::scoped_lock lock{value.gate};
     if (value.attempted) {
         return value.status;
     }
     value.attempted = true;
 
-    try {
-        std::wstring expected_path;
-        const auto loaded = load_system_module(expected_path);
-        if (!loaded.has_value()) {
-            value.status = loaded.error();
-            return value.status;
-        }
-        module_owner module{*loaded};
-        if (!same_module_path(module.get(), expected_path)) {
-            value.status = HRESULT_FROM_WIN32(ERROR_BAD_EXE_FORMAT);
-            return value.status;
-        }
-
-        const auto create_proc = GetProcAddress(module.get(), MAKEINTRESOURCEA(1U));
-        const auto format_proc = GetProcAddress(module.get(), MAKEINTRESOURCEA(6U));
-        if (create_proc == nullptr || format_proc == nullptr) {
-            value.status = HRESULT_FROM_WIN32(ERROR_PROC_NOT_FOUND);
-            return value.status;
-        }
-
-        static_assert(sizeof(value.create) == sizeof(create_proc));
-        static_assert(sizeof(value.joystick_format) == sizeof(format_proc));
-        value.create = reinterpret_cast<direct_input8_create_fn>(create_proc);
-        value.joystick_format = reinterpret_cast<joystick_format_fn>(format_proc);
-        value.module = std::move(module);
-        value.status = S_OK;
-        return S_OK;
-    } catch (const std::bad_alloc&) {
-        value.status = E_OUTOFMEMORY;
-        return value.status;
-    } catch (...) {
-        value.status = E_FAIL;
+    auto loaded = value.loader != nullptr ? value.loader() : load_verified_system_module();
+    if (!loaded.has_value()) {
+        value.status = loaded.error();
         return value.status;
     }
+    if (!*loaded) {
+        value.status = HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND);
+        return value.status;
+    }
+
+    const auto create_proc = GetProcAddress(loaded->get(), MAKEINTRESOURCEA(1U));
+    if (create_proc == nullptr) {
+        value.status = HRESULT_FROM_WIN32(ERROR_PROC_NOT_FOUND);
+        return value.status;
+    }
+    // Wine's dinput8.dll omits GetdfDIJoystick (ordinal 6); fall back to SDK c_dfDIJoystick.
+    const auto format_proc = GetProcAddress(loaded->get(), MAKEINTRESOURCEA(6U));
+
+    static_assert(sizeof(value.create) == sizeof(create_proc));
+    static_assert(sizeof(value.joystick_format) == sizeof(format_proc));
+    value.create = reinterpret_cast<detail::direct_input8_create_fn>(create_proc);
+    value.joystick_format = reinterpret_cast<detail::joystick_format_fn>(format_proc);
+    value.module = std::move(*loaded);
+    value.status = S_OK;
+    return S_OK;
+}
+
+template <typename ResolveProvider>
+[[nodiscard]] HRESULT invoke_system_input(ResolveProvider resolve_provider,
+    HINSTANCE instance,
+    DWORD version,
+    REFIID iid,
+    void** const out,
+    IUnknown* const outer) noexcept {
+    if (out == nullptr) {
+        return E_POINTER;
+    }
+    *out = nullptr;
+
+    auto* const provider = resolve_provider();
+    if (provider == nullptr) {
+        return E_OUTOFMEMORY;
+    }
+    const auto status = ensure_provider(*provider);
+    if (FAILED(status)) {
+        return status;
+    }
+    return provider->create(instance, version, iid, out, outer);
 }
 
 } // namespace
+
+namespace detail {
+
+HRESULT create_system_input_with(system_provider* const provider,
+    HINSTANCE instance,
+    DWORD version,
+    REFIID iid,
+    void** const out,
+    IUnknown* const outer) noexcept {
+    return invoke_system_input([provider] noexcept { return provider; },
+        instance,
+        version,
+        iid,
+        out,
+        outer);
+}
+
+LPCDIDATAFORMAT system_joystick_format_with(system_provider* const provider) noexcept {
+    if (provider == nullptr || FAILED(ensure_provider(*provider))) {
+        return nullptr;
+    }
+    return provider->joystick_format != nullptr ? provider->joystick_format() : &c_dfDIJoystick;
+}
+
+} // namespace detail
 
 HRESULT create_system_input([[maybe_unused]] void* context,
     HINSTANCE instance,
@@ -199,29 +239,11 @@ HRESULT create_system_input([[maybe_unused]] void* context,
     REFIID iid,
     void** out,
     IUnknown* const outer) noexcept {
-    if (out == nullptr) {
-        return E_POINTER;
-    }
-    *out = nullptr;
-
-    auto* state = process_provider();
-    if (state == nullptr) {
-        return E_OUTOFMEMORY;
-    }
-    const auto status = ensure_provider(*state);
-    if (FAILED(status)) {
-        return status;
-    }
-
-    return state->create(instance, version, iid, out, outer);
+    return invoke_system_input(&process_provider, instance, version, iid, out, outer);
 }
 
 LPCDIDATAFORMAT system_joystick_format() noexcept {
-    auto* state = process_provider();
-    if (state == nullptr || FAILED(ensure_provider(*state))) {
-        return nullptr;
-    }
-    return state->joystick_format();
+    return detail::system_joystick_format_with(process_provider());
 }
 
 } // namespace inputnext::dinput
