@@ -1,6 +1,7 @@
 use std::io;
 use std::os::windows::io::{AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use super::super::native::WakeEvents;
@@ -475,10 +476,34 @@ fn current_process_handle() -> io::Result<OwnedHandle> {
     Ok(unsafe { OwnedHandle::from_raw_handle(handle.cast()) })
 }
 
-fn unique_suffix() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or_else(
-        |_| "fallback".to_owned(),
-        |elapsed| elapsed.as_nanos().to_string(),
-    )
+fn unique_suffix() -> u64 {
+    static NEXT_MUTEX_ID: AtomicU64 = AtomicU64::new(1);
+    NEXT_MUTEX_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+#[test]
+fn concurrent_test_workers_use_distinct_mutex_suffixes() {
+    use std::collections::HashSet;
+    use std::sync::Barrier;
+
+    const WORKERS: usize = 8;
+    const IDS_PER_WORKER: usize = 1024;
+    let start = Barrier::new(WORKERS);
+    std::thread::scope(|scope| {
+        let threads: [_; WORKERS] = std::array::from_fn(|_| {
+            scope.spawn(|| {
+                start.wait();
+                std::array::from_fn::<_, IDS_PER_WORKER, _>(|_| unique_suffix())
+            })
+        });
+        let mut seen = HashSet::new();
+        for thread in threads {
+            let suffixes = thread
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            for suffix in suffixes {
+                assert!(seen.insert(suffix), "duplicate test mutex suffix {suffix}");
+            }
+        }
+    });
 }
