@@ -188,15 +188,15 @@
   },
   "dependencies": {
     "gameInput": {
-      "sha256": "7573fefd17c17969db561064cdfa6cdfdbc580067df91858423e70ef349e3214",
+      "sha256": "0fc7c39e80b89610cb302b4891dad2864e0eacca8c20fe4ad4062d12735b8316",
       "expectedPaths": [
         "native/include/GameInput.h",
         "native/bin/x64/GameInputRedist.dll",
         "native/bin/x86/GameInputRedist.dll"
       ],
-      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.gameinput/4.1.315/microsoft.gameinput.4.1.315.nupkg",
+      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.gameinput/4.1.324/microsoft.gameinput.4.1.324.nupkg",
       "extractRoot": ".",
-      "version": "4.1.315",
+      "version": "4.1.324",
       "archive": "zip"
     },
     "tomlplusplus": {

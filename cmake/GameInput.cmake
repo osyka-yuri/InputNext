@@ -2,7 +2,7 @@ include(FetchContent)
 
 FetchContent_Declare(microsoft_gameinput
     URL https://api.nuget.org/v3-flatcontainer/microsoft.gameinput/${INPUTNEXT_GAMEINPUT_VERSION}/microsoft.gameinput.${INPUTNEXT_GAMEINPUT_VERSION}.nupkg
-    URL_HASH SHA256=7573fefd17c17969db561064cdfa6cdfdbc580067df91858423e70ef349e3214
+    URL_HASH SHA256=0fc7c39e80b89610cb302b4891dad2864e0eacca8c20fe4ad4062d12735b8316
     SYSTEM
     EXCLUDE_FROM_ALL
 )

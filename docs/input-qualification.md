@@ -47,19 +47,15 @@ The `qualification` field summarizes the capture. Exit code `0` confirms the rep
 
 Composite input history and touchpad mapping require a standard DualSense (`054C:0CE6`) over verified native USB, `Gamepad`, `ControllerButton`, and `Touch` capabilities, the expected 15-button layout, and one 1920 × 1080 touch surface supporting up to two contacts.
 
-Qualification is independent of runtime, hardware, and firmware versions. Bundled GameInput upgrades require supervised hardware qualification before release.
+InputNext checks these capabilities and descriptors at runtime. Use the supervised capture to investigate changes in device descriptors or touch behavior.
 
-### GameInput 4.1.315.0
+### Native touch observations
 
-The same standard DualSense reported the qualified button layout and touch surface on x64 and x86. The callback and forward streams matched by identity and payload for 5,782 x64 readings and 5,722 x86 readings, including touch motion and mechanical clicks. Neither callback capture dropped readings.
+Supervised x64 and x86 captures matched callback and forward history readings by identity and payload, with no callback drops. Left and right clicks carried native touch coordinates in the same reading as button 13. Swipes without a click produced touch contacts alone.
 
-### GameInput 4.1.314.0
+Button 13 was observed both with the `GameInputLabelTouchpadButton` label and without a label. InputNext accepts either when the rest of the layout matches.
 
-A standard DualSense reported a 1920 × 1080 touchpad with room for two contacts on x64 and x86. The left and right click onsets carried native contact coordinates in the same reading as button 13. Swiping without clicking produced contacts without a button press.
-
-The x86 runtime labeled button 13 as `GameInputLabelTouchpadButton`. The x64 runtime left it unlabeled in both the gesture capture and a separate metadata check. The callback and forward native captures matched for all 7,230 readings on x64 and 7,226 on x86, with no callback drops.
-
-### Earlier measurements with GameInput 4.0.306.0
+### Earlier raw USB measurements
 
 The same standard DualSense was tested on x64 and x86 with app-local GameInput `4.0.306.0`. It exposed 15 controller buttons and zero typed touch surfaces. The unlabeled button at index 13 tracked the mechanical click. The 64-byte report with ID `0x01` supplied two contact slots on a 1920 × 1080 surface through `GetRawReport()`. [DualSense driver layout](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-playstation.c)
 

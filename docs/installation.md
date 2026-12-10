@@ -24,6 +24,20 @@ Install InputNext separately for each Windows game that uses XInput or the suppo
 
 4. Connect the controller and launch the game normally. Check buttons, sticks and triggers. For DualSense and DualSense Edge, use USB for feedback; Bluetooth supports input only.
 
+## GameInput on Wine and Proton
+
+If GameInput lists extra controllers under Wine or Proton, follow the installation steps above. In Steam, paste this into the game's **Properties → General → Launch Options**.
+
+```sh
+WINEDLLOVERRIDES="xinput1_4=b;xinput1_3,xinput9_1_0,dinput8=n,b" %command%
+```
+
+For standalone Wine, run the command from the game directory with `wine "./Game.exe"` in place of `%command%`. Use the game's executable name.
+
+The game and GameInput use Wine's XInput 1.4. This keeps GameInput from reading back InputNext's emulated controller state. The installed InputNext DLLs still handle XInput 1.3, XInput 9.1.0, and DirectInput 8.
+
+Use Wine 11 or later for raw HID input from a USB DualSense through GameInput. Wine and Proton compatibility is experimental.
+
 ## Optional per-game profile
 
 Place `inputnext.toml` beside the game EXE to customize controls or trigger effects. The included [example profile](../examples/inputnext.toml) enables two trigger effects. Without a file, InputNext uses the default assignments, including touchpad clicks on supported controllers. See [per-game profiles](profiles.md) for the format and controller support.
@@ -32,4 +46,4 @@ For keyboard or mouse bindings, cursor control, or touchpad gestures, copy `inpu
 
 ## Uninstall
 
-Close the game, remove the files installed from this package and restore the backed-up originals.
+Close the game, remove the files installed from this package and restore the backed-up originals. Remove the Wine or Proton launch override if you added it.

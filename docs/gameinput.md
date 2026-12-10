@@ -1,6 +1,6 @@
 # GameInput
 
-The x86 and x64 GameInput runtimes discover physical controllers and provide latest state through the [device registry](input.md) and independent readers through [input history](history.md). They use Microsoft GameInput 4.1.315, API version 4, loaded from an absolute app-local path. The build copies the matching `GameInputRedist.dll` and `GameInputRawInputProxy.exe` beside each executable or runtime DLL that needs them.
+The x86 and x64 GameInput runtimes discover physical controllers and provide latest state through the [device registry](input.md) and independent readers through [input history](history.md). They use Microsoft GameInput API version 4, loaded from an absolute app-local path. The build copies the matching `GameInputRedist.dll` and `GameInputRawInputProxy.exe` beside each executable or runtime DLL that needs them.
 
 DualSense USB composite input history and touchpad mapping are enabled based on device capabilities and descriptor qualification. [Supervised USB qualification](input-qualification.md#supervised-usb-qualification)
 
