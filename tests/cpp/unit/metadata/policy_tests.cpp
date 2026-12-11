@@ -15,6 +15,9 @@ using namespace inputnext::metadata_detail;
 
 namespace {
 
+constexpr metadata_field<transport_metadata> missing_transport_properties{
+    .availability = metadata_availability::not_present};
+
 [[nodiscard]] std::vector<char16_t> terminated_text(const std::size_t content_units,
     const char16_t value) {
     std::vector<char16_t> result(content_units + 1U, value);
@@ -123,6 +126,243 @@ TEST_CASE("metadata.policy.transport_heuristics_preserve_their_provenance",
     CHECK(unknown.availability == metadata_availability::unavailable);
     CHECK(unknown.value.value == physical_transport::unknown);
     CHECK(unknown.value.provenance == transport_provenance::unavailable);
+}
+
+TEST_CASE("metadata.policy.native_transport_stops_at_the_first_conclusive_node",
+    "[unit][metadata][policy]") {
+    constexpr metadata_field<transport_metadata> usb{.availability =
+                                                         metadata_availability::available,
+        .value = {.value = physical_transport::usb,
+            .provenance = transport_provenance::native_bus_type}};
+    constexpr metadata_field<transport_metadata> bluetooth{.availability =
+                                                               metadata_availability::available,
+        .value = {.value = physical_transport::bluetooth,
+            .provenance = transport_provenance::native_enumerator}};
+    constexpr metadata_field<transport_metadata> failure{.native_code = 5U};
+    for (const auto first : {usb, bluetooth, missing_transport_properties, failure}) {
+        const std::array observations{first, usb, failure};
+        metadata_field<std::size_t> immediate_parent{};
+        std::size_t properties_read{};
+        std::size_t parents_read{};
+        const auto result = walk_transport_properties(
+            std::size_t{0},
+            immediate_parent,
+            [&](const std::size_t node) {
+                ++properties_read;
+                return observations.at(node);
+            },
+            [&](const std::size_t node) {
+                ++parents_read;
+                return metadata_field<std::size_t>{.availability = metadata_availability::available,
+                    .value = node + 1U};
+            });
+        const bool read_parent_properties = !first.has_value();
+        const bool needed_parent =
+            read_parent_properties || first.value.value == physical_transport::usb;
+        const auto expected = read_parent_properties ? usb : first;
+        CHECK(result.availability == expected.availability);
+        CHECK(result.value == expected.value);
+        CHECK(result.native_code == expected.native_code);
+        CHECK(properties_read == (read_parent_properties ? 2U : 1U));
+        CHECK(parents_read == (needed_parent ? 1U : 0U));
+        CHECK(immediate_parent.has_value() == needed_parent);
+        if (immediate_parent.has_value()) {
+            const auto resolved = resolve_pnp_transport({.properties = result,
+                .device = uR"(HID\VID_054C&PID_0CE6\1)",
+                .parent = uR"(BTHENUM\VID_054C&PID_0CE6\2)"});
+            CHECK(resolved.availability == metadata_availability::ambiguous);
+        }
+    }
+}
+
+TEST_CASE("metadata.policy.native_properties_preserve_independent_evidence",
+    "[unit][metadata][policy]") {
+    metadata_field<std::u16string> enumerator{.availability = metadata_availability::available,
+        .value = u"USB"};
+    metadata_field<physical_transport> bus{.native_code = 19U};
+    CHECK(resolve_transport_properties(enumerator, bus).value.provenance ==
+          transport_provenance::native_enumerator);
+
+    bus = {.availability = metadata_availability::available, .value = physical_transport::usb};
+    enumerator.value = u"BTHENUM";
+    CHECK(resolve_transport_properties(enumerator, bus).availability ==
+          metadata_availability::ambiguous);
+
+    enumerator = {.native_code = 19U};
+    CHECK(resolve_transport_properties(enumerator, bus).value.provenance ==
+          transport_provenance::native_bus_type);
+    bus = {.availability = metadata_availability::not_present};
+    const auto failure = resolve_transport_properties(enumerator, bus);
+    CHECK(failure.availability == metadata_availability::unavailable);
+    CHECK(failure.native_code == 19U);
+}
+
+TEST_CASE("metadata.policy.incomplete_transport_walk_cannot_enable_instance_id_fallback",
+    "[unit][metadata][policy]") {
+    constexpr metadata_field<transport_metadata> usb{.availability =
+                                                         metadata_availability::available,
+        .value = {.value = physical_transport::usb,
+            .provenance = transport_provenance::native_bus_type}};
+    constexpr metadata_field<transport_metadata> property_error{.native_code = 19U};
+    for (const auto first : {missing_transport_properties, property_error, usb}) {
+        metadata_field<std::size_t> immediate_parent{};
+        const auto result = walk_transport_properties(
+            std::size_t{0},
+            immediate_parent,
+            [&](const std::size_t node) {
+                return node == 0U ? first : missing_transport_properties;
+            },
+            [&](const std::size_t node) {
+                if (first.native_code != 0U && node == 0U) {
+                    return metadata_field<std::size_t>{.availability =
+                                                           metadata_availability::available,
+                        .value = 1U};
+                }
+                if (first.native_code != 0U) {
+                    return metadata_field<std::size_t>{
+                        .availability = metadata_availability::not_present};
+                }
+                return metadata_field<std::size_t>{.native_code = 13U};
+            });
+        const auto expected = first.has_value()
+                                  ? first
+                                  : metadata_field<transport_metadata>{
+                                        .native_code = first.native_code != 0U ? 19U : 13U};
+        CHECK(result.availability == expected.availability);
+        CHECK(result.native_code == expected.native_code);
+        if (first.has_value()) {
+            CHECK(immediate_parent.availability == metadata_availability::unavailable);
+            CHECK(immediate_parent.native_code == 13U);
+        }
+    }
+}
+
+TEST_CASE("metadata.policy.exhausted_transport_walk_keeps_missing_properties",
+    "[unit][metadata][policy]") {
+    metadata_field<std::size_t> immediate_parent{};
+    std::size_t properties_read{};
+    std::size_t parents_read{};
+    const auto properties = walk_transport_properties(
+        std::size_t{0},
+        immediate_parent,
+        [&](std::size_t) {
+            ++properties_read;
+            return missing_transport_properties;
+        },
+        [&](const std::size_t node) {
+            ++parents_read;
+            return metadata_field<std::size_t>{.availability = metadata_availability::available,
+                .value = node + 1U};
+        });
+    CHECK(properties_read == 5U);
+    CHECK(parents_read == 4U);
+    REQUIRE(immediate_parent.has_value());
+    CHECK(immediate_parent.value == 1U);
+    CHECK(properties.availability == metadata_availability::not_present);
+    const auto transport = resolve_pnp_transport({.properties = properties,
+        .device = uR"(HID\VID_054C&PID_0CE6\1)",
+        .parent = uR"(USB\VID_054C&PID_0CE6\1)"});
+    CHECK(transport.has_value());
+    CHECK(transport.value.value == physical_transport::usb);
+}
+
+TEST_CASE("metadata.policy.transport_enumerator_is_exact_and_case_insensitive",
+    "[unit][metadata][policy]") {
+    CHECK(classify_transport_enumerator(u"bThLeDeViCe") == physical_transport::bluetooth);
+    CHECK(classify_transport_enumerator(u"bthenum") == physical_transport::bluetooth);
+    CHECK(classify_transport_enumerator(u"xUsB") == physical_transport::usb);
+    CHECK(classify_transport_enumerator(u"usb") == physical_transport::usb);
+    CHECK(classify_transport_enumerator(u"pcI") == physical_transport::other);
+    CHECK(classify_transport_enumerator(u"usbHub") == physical_transport::unknown);
+}
+
+TEST_CASE("metadata.policy.pnp_instance_ids_confirm_the_transport_of_the_same_device",
+    "[unit][metadata][policy]") {
+    constexpr std::u16string_view dualsense = uR"(HID\VID_054C&PID_0CE6&MI_03\256&abc&0&0&0)";
+    const auto usb = resolve_pnp_transport({.properties = missing_transport_properties,
+        .device = dualsense,
+        .parent = uR"(usb\vid_054c&pid_0ce6&mi_03\256&abc&0&0&0)"});
+    REQUIRE(usb.has_value());
+    CHECK(usb.value.value == physical_transport::usb);
+    CHECK(usb.value.provenance == transport_provenance::native_enumerator);
+
+    constexpr std::u16string_view bluetooth_id = uR"(BTHENUM\VID_054C&PID_0CE6\256&abc&0&0&0)";
+    const auto bluetooth = resolve_pnp_transport(
+        {.properties = missing_transport_properties, .device = dualsense, .parent = bluetooth_id});
+    REQUIRE(bluetooth.has_value());
+    CHECK(bluetooth.value.value == physical_transport::bluetooth);
+    CHECK(bluetooth.value.provenance == transport_provenance::native_enumerator);
+    CHECK(resolve_pnp_transport(
+              {.properties = missing_transport_properties, .device = bluetooth_id, .parent = {}})
+              .value.value == physical_transport::bluetooth);
+}
+
+TEST_CASE("metadata.policy.pnp_instance_ids_reject_unrelated_or_malformed_evidence",
+    "[unit][metadata][policy]") {
+    constexpr std::u16string_view dualsense = uR"(HID\VID_054C&PID_0CE6&MI_03\256&abc&0&0&0)";
+    for (const std::u16string_view id : {uR"(USB\ROOT_HUB30\1)",
+             uR"(USB\VID_8087&PID_0026\1)",
+             uR"(USB\VID_054C&PID_0DF2\1)",
+             uR"(WINEBUS\VID_054C&PID_0CE6\1)",
+             uR"(HID\VID_054C&PID_0CE6\usb)",
+             uR"(USB\VID_054C&PID_0CE60\1)"}) {
+        CHECK(resolve_pnp_transport(
+                  {.properties = missing_transport_properties, .device = dualsense, .parent = id})
+                  .availability == metadata_availability::not_present);
+    }
+    CHECK(resolve_pnp_transport({.properties = missing_transport_properties,
+                                    .device = uR"(HID\VID_054C&PID_0CEZ\1)",
+                                    .parent = uR"(USB\VID_054C&PID_0CEZ\1)"})
+              .availability == metadata_availability::not_present);
+    CHECK(resolve_pnp_transport({.properties = missing_transport_properties,
+                                    .device = uR"(USB\VID_054C&PID_0CE6\1)",
+                                    .parent = uR"(BTHENUM\VID_054C&PID_0CE6\)"})
+              .availability == metadata_availability::unavailable);
+}
+
+TEST_CASE("metadata.policy.pnp_transport_preserves_native_facts_and_read_failures",
+    "[unit][metadata][policy]") {
+    pnp_transport_evidence evidence{.properties = {},
+        .device = uR"(HID\VID_054C&PID_0CE6\1)",
+        .parent = uR"(USB\VID_054C&PID_0CE6\1)"};
+    for (const auto availability : {metadata_availability::unavailable,
+             metadata_availability::ambiguous,
+             metadata_availability::capacity_exceeded}) {
+        evidence.properties = {.availability = availability, .native_code = 5U};
+        const auto transport = resolve_pnp_transport(evidence);
+        CHECK(transport.availability == availability);
+        CHECK(transport.native_code == 5U);
+    }
+
+    evidence.properties = {.availability = metadata_availability::available,
+        .value = {.value = physical_transport::bluetooth,
+            .provenance = transport_provenance::native_enumerator}};
+    CHECK(resolve_pnp_transport(evidence).value == evidence.properties.value);
+
+    evidence.properties.value = {.value = physical_transport::usb,
+        .provenance = transport_provenance::native_bus_type};
+    CHECK(resolve_pnp_transport(evidence).value == evidence.properties.value);
+}
+
+TEST_CASE("metadata.policy.pnp_transport_blocks_usb_when_bluetooth_is_present",
+    "[unit][metadata][policy]") {
+    pnp_transport_evidence evidence{.properties = missing_transport_properties,
+        .device = uR"(BTHENUM\VID_054C&PID_0CE6\1)",
+        .parent = uR"(USB\VID_8087&PID_0026\2)"};
+    CHECK(resolve_pnp_transport(evidence).value.value == physical_transport::bluetooth);
+
+    evidence.parent = uR"(USB\VID_054C&PID_0CE6\1)";
+    CHECK(resolve_pnp_transport(evidence).availability == metadata_availability::ambiguous);
+
+    evidence.device = uR"(USB\VID_054C&PID_0CE6\1)";
+    evidence.parent = uR"(BTHENUM\{SERVICE}_VID&0002054C_PID&0CE6\2)";
+    CHECK(resolve_pnp_transport(evidence).availability == metadata_availability::ambiguous);
+
+    evidence.properties = {.availability = metadata_availability::available,
+        .value = {.value = physical_transport::usb,
+            .provenance = transport_provenance::native_bus_type}};
+    evidence.device = uR"(HID\VID_054C&PID_0CE6\1)";
+    CHECK(resolve_pnp_transport(evidence).availability == metadata_availability::ambiguous);
 }
 
 TEST_CASE("metadata.policy.capabilities_copy_model_facts_without_creating_operations",

@@ -223,10 +223,12 @@ public:
             snapshot.container_id = resolve_container(snapshot.native.container_id,
                 normalized_container(pnp.container_id),
                 snapshot.container_id_source);
-            snapshot.transport =
-                pnp.transport.has_value()
-                    ? pnp.transport
-                    : infer_transport_from_pnp_path(snapshot.native.pnp_path_utf8.value);
+            const bool pnp_transport_resolved =
+                pnp.transport.has_value() ||
+                pnp.transport.availability == metadata_availability::ambiguous;
+            snapshot.transport = pnp_transport_resolved ? pnp.transport
+                                                        : infer_transport_from_pnp_path(
+                                                              snapshot.native.pnp_path_utf8.value);
 
             if (snapshot.container_id_source == container_id_provenance::conflicting) {
                 snapshot.headset_render = {.id = {.availability = metadata_availability::ambiguous,

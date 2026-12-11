@@ -274,6 +274,22 @@ TEST_CASE("effects.capabilities_reject_bluetooth_and_heuristic_usb_eligibility",
         fixture.start_core_only();
         CHECK(waits_for_unsupported_target(fixture));
     }
+
+    SECTION("Conflicting transport evidence") {
+        auto metadata = std::make_unique<gameinput_test_support::fake_metadata_provider>();
+        metadata->set_observation(available(metadata_device_model::dualsense),
+            metadata_field<transport_metadata>{.availability = metadata_availability::ambiguous},
+            false);
+        metadata->set_capabilities(available(hardware_capabilities{.gamepad = true,
+            .low_frequency_rumble = true,
+            .high_frequency_rumble = true,
+            .adaptive_left_trigger = true,
+            .adaptive_right_trigger = true}));
+        session_fixture fixture{nullptr, {}, std::move(metadata)};
+        configure_dualsense_facts(fixture);
+        fixture.start_core_only();
+        CHECK(waits_for_unsupported_target(fixture));
+    }
 }
 
 TEST_CASE("effects.body_rejects_stale_audio_identity_before_native_commit",

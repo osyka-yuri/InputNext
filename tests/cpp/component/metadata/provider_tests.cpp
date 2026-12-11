@@ -218,6 +218,21 @@ TEST_CASE("metadata.provider_recovers_missing_container_from_exact_pnp", "[compo
     CHECK(result->transport.value.provenance == transport_provenance::pnp_path_heuristic);
 }
 
+TEST_CASE("metadata.provider_preserves_ambiguous_transport_from_exact_pnp",
+    "[component][metadata]") {
+    scripted_windows_os os{};
+    os.pnp.transport = {.availability = metadata_availability::ambiguous};
+    auto request = make_request();
+    request.facts.pnp_path_utf8.value = R"(\\?\USB#VID_054C&PID_0CE6#controller)";
+
+    const auto provider = make_windows_metadata_provider(os);
+    const auto result = provider->query(request);
+
+    REQUIRE(result.has_value());
+    CHECK(result->transport.availability == metadata_availability::ambiguous);
+    CHECK(result->transport.value.provenance == transport_provenance::unavailable);
+}
+
 TEST_CASE("metadata.provider_fails_closed_on_conflicting_exact_containers",
     "[component][metadata]") {
     scripted_windows_os os{};

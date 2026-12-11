@@ -17,12 +17,14 @@
 #include <wdmguid.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -90,7 +92,8 @@ static_assert(sizeof(wchar_t) == sizeof(char16_t));
 }
 
 [[nodiscard]] metadata_field<std::u16string> read_enumerator_name(const DEVINST device) {
-    std::array<wchar_t, 128U> buffer{};
+    constexpr std::size_t enumerator_capacity = 128U;
+    std::array<wchar_t, enumerator_capacity> buffer{};
     DEVPROPTYPE type{};
     auto byte_count = static_cast<ULONG>(sizeof(buffer));
     const CONFIGRET result = CM_Get_DevNode_PropertyW(device,
@@ -100,86 +103,121 @@ static_assert(sizeof(wchar_t) == sizeof(char16_t));
         &byte_count,
         0U);
     if (result != CR_SUCCESS) {
-        return {.availability = metadata_availability::unavailable,
-            .value = {},
+        return {.availability = result == CR_NO_SUCH_VALUE ? metadata_availability::not_present
+                                                           : metadata_availability::unavailable,
             .native_code = config_code(result)};
     }
     if (type != DEVPROP_TYPE_STRING || byte_count < sizeof(wchar_t) ||
         byte_count > sizeof(buffer) || byte_count % sizeof(wchar_t) != 0U) {
-        return {.availability = metadata_availability::unavailable, .value = {}, .native_code = 0U};
+        return {};
     }
     const auto units = static_cast<std::size_t>(byte_count / sizeof(wchar_t));
-    const auto* const utf16 = reinterpret_cast<const char16_t*>(buffer.data());
-    return copy_bounded_utf16({.data = utf16, .code_units = units}, units - 1U);
+    if (buffer[units - 1U] != L'\0') {
+        return {};
+    }
+    std::array<char16_t, enumerator_capacity> utf16{};
+    std::ranges::transform(std::span{buffer}.first(units - 1U),
+        utf16.begin(),
+        [](const wchar_t unit) noexcept { return static_cast<char16_t>(unit); });
+    return copy_bounded_utf16_content({utf16.data(), units - 1U}, units - 1U);
+}
+
+[[nodiscard]] bool device_node_gone(const std::uint32_t code) noexcept {
+    return code == CR_NO_SUCH_DEVNODE || code == CR_INVALID_DEVNODE || code == CR_DEVICE_NOT_THERE;
 }
 
 [[nodiscard]] metadata_field<transport_metadata> transport_for_device(const DEVINST device) {
     const auto enumerator = read_enumerator_name(device);
-    if (enumerator.has_value()) {
-        const std::u16string_view name = enumerator.value;
-        if (name == u"BTH" || name == u"BTHENUM" || name == u"BTHLE") {
-            return {.availability = metadata_availability::available,
-                .value = {.value = physical_transport::bluetooth,
-                    .provenance = transport_provenance::native_enumerator},
-                .native_code = enumerator.native_code};
-        }
-        if (name == u"USB" || name == u"XUSB") {
-            return {.availability = metadata_availability::available,
-                .value = {.value = physical_transport::usb,
-                    .provenance = transport_provenance::native_enumerator},
-                .native_code = enumerator.native_code};
-        }
-        if (name == u"PCI" || name == u"1394" || name == u"I2C" || name == u"SPI") {
-            return {.availability = metadata_availability::available,
-                .value = {.value = physical_transport::other,
-                    .provenance = transport_provenance::native_enumerator},
-                .native_code = enumerator.native_code};
-        }
+    const auto guid = read_guid_property(device, DEVPKEY_Device_BusTypeGuid);
+    if (device_node_gone(enumerator.native_code) || device_node_gone(guid.native_code)) {
+        return {.availability = metadata_availability::unavailable,
+            .native_code = device_node_gone(enumerator.native_code) ? enumerator.native_code
+                                                                    : guid.native_code};
     }
 
-    const auto bus = read_guid_property(device, DEVPKEY_Device_BusTypeGuid);
-    if (bus.has_value()) {
-        const GUID native_bus = to_guid(bus.value);
+    metadata_field<physical_transport> bus{.availability = guid.native_code == CR_NO_SUCH_VALUE
+                                                               ? metadata_availability::not_present
+                                                               : guid.availability,
+        .value = physical_transport::unknown,
+        .native_code = guid.native_code};
+    if (guid.has_value()) {
+        const GUID native_bus = to_guid(guid.value);
         if (equal_guid(native_bus, GUID_BUS_TYPE_USB)) {
-            return {.availability = metadata_availability::available,
-                .value = {.value = physical_transport::usb,
-                    .provenance = transport_provenance::native_bus_type},
-                .native_code = bus.native_code};
-        }
-        if (equal_guid(native_bus, GUID_BUS_TYPE_PCI) ||
-            equal_guid(native_bus, GUID_BUS_TYPE_1394)) {
-            return {.availability = metadata_availability::available,
-                .value = {.value = physical_transport::other,
-                    .provenance = transport_provenance::native_bus_type},
-                .native_code = bus.native_code};
+            bus.value = physical_transport::usb;
+        } else if (equal_guid(native_bus, GUID_BUS_TYPE_PCI) ||
+                   equal_guid(native_bus, GUID_BUS_TYPE_1394)) {
+            bus.value = physical_transport::other;
         }
     }
-    return {.availability = metadata_availability::unavailable,
-        .value = {.value = physical_transport::unknown,
-            .provenance = transport_provenance::unavailable},
-        .native_code = 0U};
+    return resolve_transport_properties(enumerator, bus);
+}
+
+[[nodiscard]] metadata_field<std::u16string_view> read_instance_id(const DEVINST device,
+    std::array<char16_t, MAX_DEVICE_ID_LEN>& output) noexcept {
+    std::array<wchar_t, MAX_DEVICE_ID_LEN> buffer{};
+    const auto result =
+        CM_Get_Device_IDW(device, buffer.data(), static_cast<ULONG>(buffer.size()), 0U);
+    if (result != CR_SUCCESS) {
+        return {.native_code = config_code(result)};
+    }
+    const auto terminator = std::ranges::find(buffer, L'\0');
+    if (terminator == buffer.begin() || terminator == buffer.end()) {
+        return {};
+    }
+    std::ranges::transform(buffer.begin(),
+        terminator,
+        output.begin(),
+        [](const wchar_t unit) noexcept { return static_cast<char16_t>(unit); });
+    return {.availability = metadata_availability::available,
+        .value = {output.data(), static_cast<std::size_t>(terminator - buffer.begin())}};
+}
+
+[[nodiscard]] metadata_field<DEVINST> read_pnp_parent(const DEVINST device) noexcept {
+    DEVINST parent{};
+    const auto result = CM_Get_Parent(&parent, device, 0U);
+    if (result == CR_SUCCESS) {
+        return {.availability = metadata_availability::available, .value = parent};
+    }
+    if (result == CR_NO_SUCH_DEVNODE) {
+        // The same code can mean a missing device. Only an identified root ends the walk.
+        std::array<char16_t, MAX_DEVICE_ID_LEN> id_buffer{};
+        const auto id = read_instance_id(device, id_buffer);
+        if (id.value == uR"(HTREE\ROOT\0)" || id.value == uR"(ROOT\WINE\WINEBUS)") {
+            return {.availability = metadata_availability::not_present};
+        }
+    }
+    return {.native_code = config_code(result)};
 }
 
 [[nodiscard]] metadata_field<transport_metadata> resolve_transport(const DEVINST starting_device) {
-    DEVINST current = starting_device;
-    for (unsigned int depth = 0U; depth < 5U; ++depth) {
-        const auto result = transport_for_device(current);
-        if (result.has_value()) {
-            return result;
-        }
-        if (depth == 4U) {
-            break;
-        }
-        DEVINST parent{};
-        if (CM_Get_Parent(&parent, current, 0U) != CR_SUCCESS) {
-            break;
-        }
-        current = parent;
+    metadata_field<DEVINST> immediate_parent{};
+    const auto properties = walk_transport_properties(starting_device,
+        immediate_parent,
+        transport_for_device,
+        read_pnp_parent);
+    if (!needs_pnp_instance_ids(properties)) {
+        return properties;
     }
-    return {.availability = metadata_availability::unavailable,
-        .value = {.value = physical_transport::unknown,
-            .provenance = transport_provenance::unavailable},
-        .native_code = 0U};
+    if (device_node_gone(immediate_parent.native_code)) {
+        return {.native_code = immediate_parent.native_code};
+    }
+    // Wine can report the bus in the instance ID while omitting the transport properties.
+    std::array<char16_t, MAX_DEVICE_ID_LEN> device_id_buffer{};
+    std::array<char16_t, MAX_DEVICE_ID_LEN> parent_id_buffer{};
+    const auto device_id = read_instance_id(starting_device, device_id_buffer);
+    const auto parent_id = immediate_parent.has_value()
+                               ? read_instance_id(immediate_parent.value, parent_id_buffer)
+                               : metadata_field<std::u16string_view>{};
+    if (device_node_gone(device_id.native_code) || device_node_gone(parent_id.native_code)) {
+        return {.native_code = device_node_gone(device_id.native_code) ? device_id.native_code
+                                                                       : parent_id.native_code};
+    }
+    if (!properties.has_value() && (!device_id.has_value() || !parent_id.has_value())) {
+        return {
+            .native_code = device_id.has_value() ? parent_id.native_code : device_id.native_code};
+    }
+    return resolve_pnp_transport(
+        {.properties = properties, .device = device_id.value, .parent = parent_id.value});
 }
 
 class device_info_set final {

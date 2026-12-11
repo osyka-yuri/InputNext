@@ -23,6 +23,56 @@ constexpr std::uint16_t dualsense_edge_product_id = 0x0DF2U;
     return value;
 }
 
+[[nodiscard]] constexpr char16_t ascii_lower_utf16(const char16_t value) noexcept {
+    return value >= u'A' && value <= u'Z' ? static_cast<char16_t>(value + (u'a' - u'A')) : value;
+}
+
+[[nodiscard]] bool equal_ascii_insensitive(const std::u16string_view left,
+    const std::u16string_view right) noexcept {
+    return std::ranges::equal(left, right, {}, ascii_lower_utf16, ascii_lower_utf16);
+}
+
+struct instance_id_parts final {
+    std::u16string_view enumerator;
+    std::u16string_view hardware_id;
+};
+
+[[nodiscard]] instance_id_parts parse_instance_id(const std::u16string_view id) noexcept {
+    const auto first_separator = id.find(u'\\');
+    if (first_separator == std::u16string_view::npos || first_separator == 0U ||
+        id.contains(u'\0')) {
+        return {};
+    }
+    const auto remainder = id.substr(first_separator + 1U);
+    const auto last_separator = remainder.find(u'\\');
+    if (last_separator == std::u16string_view::npos || last_separator == 0U ||
+        last_separator + 1U == remainder.size() ||
+        remainder.find(u'\\', last_separator + 1U) != std::u16string_view::npos) {
+        return {};
+    }
+    return {.enumerator = id.substr(0U, first_separator),
+        .hardware_id = remainder.substr(0U, last_separator)};
+}
+
+[[nodiscard]] std::u16string_view instance_vid_pid(const std::u16string_view hardware_id) noexcept {
+    constexpr std::size_t vid_pid_length = 17U; // VID_xxxx&PID_xxxx
+    if (hardware_id.size() < vid_pid_length ||
+        (hardware_id.size() > vid_pid_length && hardware_id[vid_pid_length] != u'&') ||
+        !equal_ascii_insensitive(hardware_id.substr(0U, 4U), u"VID_") ||
+        !equal_ascii_insensitive(hardware_id.substr(8U, 5U), u"&PID_")) {
+        return {};
+    }
+    const auto hex = [](const char16_t value) noexcept {
+        const auto lower = ascii_lower_utf16(value);
+        return (lower >= u'0' && lower <= u'9') || (lower >= u'a' && lower <= u'f');
+    };
+    if (!std::ranges::all_of(hardware_id.substr(4U, 4U), hex) ||
+        !std::ranges::all_of(hardware_id.substr(13U, 4U), hex)) {
+        return {};
+    }
+    return hardware_id.substr(0U, vid_pid_length);
+}
+
 [[nodiscard]] bool contains_ascii_insensitive(const std::string_view value,
     const std::string_view token) noexcept {
     if (token.empty()) {
@@ -219,6 +269,96 @@ metadata_field<transport_metadata> infer_transport_from_pnp_path(const std::stri
     return {.availability = metadata_availability::unavailable,
         .value = {.value = physical_transport::unknown,
             .provenance = transport_provenance::unavailable},
+        .native_code = 0U};
+}
+
+physical_transport classify_transport_enumerator(const std::u16string_view name) noexcept {
+    if (equal_ascii_insensitive(name, u"BTH") || equal_ascii_insensitive(name, u"BTHENUM") ||
+        equal_ascii_insensitive(name, u"BTHLE") || equal_ascii_insensitive(name, u"BTHLEDEVICE")) {
+        return physical_transport::bluetooth;
+    }
+    if (equal_ascii_insensitive(name, u"USB") || equal_ascii_insensitive(name, u"XUSB")) {
+        return physical_transport::usb;
+    }
+    if (equal_ascii_insensitive(name, u"PCI") || equal_ascii_insensitive(name, u"1394") ||
+        equal_ascii_insensitive(name, u"I2C") || equal_ascii_insensitive(name, u"SPI")) {
+        return physical_transport::other;
+    }
+    return physical_transport::unknown;
+}
+
+metadata_field<transport_metadata> resolve_transport_properties(
+    const metadata_field<std::u16string>& enumerator,
+    const metadata_field<physical_transport>& bus) noexcept {
+    const auto from_name = enumerator.has_value() ? classify_transport_enumerator(enumerator.value)
+                                                  : physical_transport::unknown;
+    const bool known_bus = bus.has_value() && bus.value != physical_transport::unknown;
+    if (from_name != physical_transport::unknown) {
+        if (known_bus && bus.value != from_name) {
+            return {.availability = metadata_availability::ambiguous};
+        }
+        return {.availability = metadata_availability::available,
+            .value = {.value = from_name, .provenance = transport_provenance::native_enumerator}};
+    }
+    if (known_bus) {
+        return {.availability = metadata_availability::available,
+            .value = {.value = bus.value, .provenance = transport_provenance::native_bus_type}};
+    }
+    if (!enumerator.has_value() && enumerator.availability != metadata_availability::not_present) {
+        return {.availability = enumerator.availability, .native_code = enumerator.native_code};
+    }
+    if (!bus.has_value() && bus.availability != metadata_availability::not_present) {
+        return {.availability = bus.availability, .native_code = bus.native_code};
+    }
+    return {.availability = metadata_availability::not_present};
+}
+
+bool needs_pnp_instance_ids(const metadata_field<transport_metadata>& properties) noexcept {
+    // For native USB, the exact IDs can only veto USB by identifying Bluetooth.
+    return properties.availability == metadata_availability::not_present ||
+           (properties.has_value() && properties.value.value == physical_transport::usb);
+}
+
+metadata_field<transport_metadata> resolve_pnp_transport(
+    const pnp_transport_evidence evidence) noexcept {
+    const auto& properties = evidence.properties;
+    if (!needs_pnp_instance_ids(properties)) {
+        return properties;
+    }
+    const bool native_usb = properties.has_value();
+
+    const auto device = parse_instance_id(evidence.device);
+    const auto parent = parse_instance_id(evidence.parent);
+    if (!native_usb &&
+        (device.enumerator.empty() || (!evidence.parent.empty() && parent.enumerator.empty()))) {
+        return {};
+    }
+    const auto device_vid_pid = instance_vid_pid(device.hardware_id);
+    const bool device_usb =
+        !device_vid_pid.empty() && equal_ascii_insensitive(device.enumerator, u"USB");
+    const bool parent_usb =
+        !device_vid_pid.empty() && equal_ascii_insensitive(parent.enumerator, u"USB") &&
+        equal_ascii_insensitive(device_vid_pid, instance_vid_pid(parent.hardware_id));
+    const bool bluetooth =
+        classify_transport_enumerator(device.enumerator) == physical_transport::bluetooth ||
+        classify_transport_enumerator(parent.enumerator) == physical_transport::bluetooth;
+    if (bluetooth && (native_usb || device_usb || parent_usb)) {
+        return {.availability = metadata_availability::ambiguous};
+    }
+    if (native_usb) {
+        return properties;
+    }
+
+    auto transport = physical_transport::unknown;
+    if (bluetooth) {
+        transport = physical_transport::bluetooth;
+    } else if (device_usb || (parent_usb && equal_ascii_insensitive(device.enumerator, u"HID"))) {
+        transport = physical_transport::usb;
+    } else {
+        return properties;
+    }
+    return {.availability = metadata_availability::available,
+        .value = {.value = transport, .provenance = transport_provenance::native_enumerator},
         .native_code = 0U};
 }
 
