@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.4.3]
+
+### Fixed
+
+- Restore USB DualSense rumble and adaptive triggers on Wine and Proton.
+
+### Documentation
+
+- Document the GE-Proton launch option for USB DualSense controllers that move to another XInput slot after startup.
+
 ## [1.4.2]
 
 ### Fixed
