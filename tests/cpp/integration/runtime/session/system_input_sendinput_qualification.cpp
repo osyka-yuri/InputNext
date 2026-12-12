@@ -341,6 +341,37 @@ TEST_CASE("runtime.system_input.qualification.delivers_native_pointer_motion_wit
     close_delivery(transport);
 }
 
+TEST_CASE("runtime.system_input.qualification.delivers_first_scroll_without_pointer_motion",
+    "[.system-input-qualification]") {
+    require_isolated_session();
+    const cursor_restore restore_cursor;
+    const qualification::qualification_window window{L"BUTTON"};
+    focus_window(window.get());
+    position_cursor_in_client(window.get());
+
+    detail::transport transport;
+    companion_cleanup cleanup{transport};
+    const auto generation = begin_delivery(transport,
+        cleanup,
+        window.get(),
+        {.type = wire::kind::hello, .configuration = {.scroll_enabled = true}});
+    qualification::send_source(transport,
+        window.get(),
+        {.type = wire::kind::pointer_ready, .generation = generation, .sequence = 2U});
+    qualification::send_source(transport,
+        window.get(),
+        {.type = wire::kind::scroll,
+            .generation = generation,
+            .sequence = 3U,
+            .scroll_steps = 1,
+            .axis = wheel_axis::vertical});
+    static_cast<void>(qualification::wait_for(transport,
+        window.get(),
+        qualification::expected_event::wheel_up,
+        message_timeout_ms));
+    close_delivery(transport);
+}
+
 TEST_CASE("runtime.system_input.qualification.preserves_native_clicks_during_a_motion_burst",
     "[.system-input-qualification]") {
     require_isolated_session();

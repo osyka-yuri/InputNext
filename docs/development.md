@@ -256,7 +256,7 @@ try {
 }
 ```
 
-The suite checks Right Arrow (extended scan code), left mouse button and one press and release per swipe. The two-window case rejects a new press outside the game during capture and checks release when capture ends. The motion cases verify relative movement without button mappings and compare click delivery with and without a motion burst. The Job cases check releases after the game process or its inner Job terminates while the companion survives in the outer Job.
+The suite checks Right Arrow (extended scan code), left mouse button and one press and release per swipe. The two-window case rejects a new press outside the game during capture and checks release when capture ends. The motion cases verify relative movement without button mappings, the first scroll step with pointer movement disabled, and click delivery with and without a motion burst. The Job cases check releases after the game process or its inner Job terminates while the companion survives in the outer Job.
 
 Check every result. A skipped case remains unqualified. Exit code `4` means all selected cases were skipped. Exit code `2` means the filter matched no cases.
 

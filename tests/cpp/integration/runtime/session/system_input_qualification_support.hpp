@@ -68,11 +68,13 @@ inline void send_message(detail::transport& transport, const wire::message& mess
 
 enum class expected_event : std::uint16_t {
     grant = 0U,
+    ping = 1U,
     down = WM_KEYDOWN,
     up = WM_KEYUP,
     mouse_down = WM_LBUTTONDOWN,
     mouse_up = WM_LBUTTONUP,
     mouse_move = WM_MOUSEMOVE,
+    wheel_up = WM_MOUSEWHEEL,
 };
 
 [[nodiscard]] inline bool matches_expected_input(const MSG& message,
@@ -95,6 +97,12 @@ enum class expected_event : std::uint16_t {
         REQUIRE(event == expected);
         CHECK((message.wParam & MK_LBUTTON) ==
               (expected == expected_event::mouse_down ? MK_LBUTTON : 0U));
+        return true;
+    }
+    if (message.message == WM_MOUSEWHEEL) {
+        REQUIRE(message.hwnd == window);
+        REQUIRE(expected == expected_event::wheel_up);
+        CHECK(GET_WHEEL_DELTA_WPARAM(message.wParam) == WHEEL_DELTA);
         return true;
     }
     return expected == expected_event::mouse_move && message.message == WM_MOUSEMOVE &&
@@ -138,6 +146,9 @@ enum class expected_event : std::uint16_t {
             }
             REQUIRE(message.type == wire::kind::ping);
             send_message(transport, {.type = wire::kind::pong, .sequence = message.sequence});
+            if (expected == expected_event::ping) {
+                return 0U;
+            }
             continue;
         }
         INFO("Windows read error: " << error);

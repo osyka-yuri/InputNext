@@ -24,13 +24,14 @@ use windows_sys::Win32::Foundation::{WAIT_ABANDONED, WAIT_OBJECT_0, WAIT_TIMEOUT
 use windows_sys::Win32::System::Threading::{
     CreateMutexW, INFINITE, ReleaseMutex, WaitForMultipleObjects, WaitForSingleObject,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::GetDesktopWindow;
 
 use super::super::focus::current_target_window;
 use super::super::mouse_admission::{
     HELD_CHECK_INTERVAL_MS, MouseCheck, MouseCheckKind, check_mouse_admission,
 };
 use super::super::native::input::{send_input, send_mouse_move, send_mouse_wheel};
-use super::super::native::{WakeEvents, current_qpc, uptime_ms};
+use super::super::native::{WakeEvents, current_qpc, is_wine, uptime_ms};
 use super::{
     Control, WorkerLaunch, WorkerNotifications, WorkerOutput, WorkerStartError, bump_revoke_epoch,
     pointer_epoch_sensitive,
@@ -91,6 +92,14 @@ fn acquire_delivery_mutex(name: &str) -> Result<OwnedHandle, WorkerStartError> {
 }
 
 pub(super) fn run(launch: WorkerLaunch) {
+    if (launch.configuration.pointer_enabled() || launch.configuration.scroll_enabled())
+        && is_wine()
+    {
+        // Wine's lazy desktop initialization can delay move and scroll events
+        // past their deadline.
+        // SAFETY: GetDesktopWindow takes no arguments and returns a borrowed window.
+        unsafe { GetDesktopWindow() };
+    }
     run_with_native_ports(
         launch,
         |pid, desktop, kind| match kind {

@@ -8,7 +8,7 @@ use std::mem::size_of;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
 use super::BootstrapError;
-use crate::windows::native::last_error;
+use crate::windows::native::{is_wine, last_error};
 use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Security::{
     GetTokenInformation, PSID, SECURITY_MANDATORY_LABEL_AUTHORITY, SECURITY_MAX_SID_SIZE,
@@ -43,10 +43,20 @@ pub(super) fn verify_peer_tokens(parent: HANDLE) -> Result<TokenIdentity, Bootst
     verify_delivery_integrity(
         token_integrity_level(current_handle)?,
         token_integrity_level(parent_handle)?,
-        token_dword(current_handle, TokenUIAccess)? != 0,
+        ui_access_enabled(token_dword(current_handle, TokenUIAccess)?),
     )?;
 
     Ok(current)
+}
+
+fn ui_access_enabled(value: u32) -> bool {
+    // Wine's TokenUIAccess stub returns 1 even for a null handle.
+    // Honor the companion's UIAccess flag unless the probe confirms the stub.
+    match value {
+        0 => false,
+        1 if is_wine() => !matches!(token_dword(std::ptr::null_mut(), TokenUIAccess), Ok(1)),
+        _ => true,
+    }
 }
 
 fn verify_delivery_integrity(
@@ -227,9 +237,9 @@ mod tests {
     };
 
     use super::{
-        BootstrapError, GetCurrentProcess, TokenUIAccess, integrity_level_from_sid,
-        sid_bytes_from_buffer, token_dword, token_integrity_level, verify_delivery_integrity,
-        verify_peer_tokens,
+        BootstrapError, GetCurrentProcess, TokenSessionId, TokenUIAccess, integrity_level_from_sid,
+        is_wine, sid_bytes_from_buffer, token_dword, token_integrity_level, ui_access_enabled,
+        verify_delivery_integrity, verify_peer_tokens,
     };
 
     const MEDIUM: u32 = SECURITY_MANDATORY_MEDIUM_RID.cast_unsigned();
@@ -262,8 +272,26 @@ mod tests {
     fn rejects_unreadable_process_and_token_information() {
         let invalid_handle = std::ptr::null_mut();
         assert!(verify_peer_tokens(invalid_handle).is_err());
-        assert!(token_integrity_level(invalid_handle).is_err());
-        assert!(token_dword(invalid_handle, TokenUIAccess).is_err());
+        assert!(token_dword(invalid_handle, TokenSessionId).is_err());
+        // Wine also reports a fixed high integrity level for invalid handles.
+        if let Ok(level) = token_integrity_level(invalid_handle) {
+            assert!(is_wine());
+            assert_eq!(level, HIGH);
+        }
+    }
+
+    #[test]
+    fn only_wines_constant_ui_access_result_is_ignored() {
+        assert!(!ui_access_enabled(0));
+        assert!(ui_access_enabled(2));
+        match token_dword(std::ptr::null_mut(), TokenUIAccess) {
+            Ok(value) => {
+                assert!(is_wine());
+                assert_eq!(value, 1);
+                assert!(!ui_access_enabled(1));
+            }
+            Err(_) => assert!(ui_access_enabled(1)),
+        }
     }
 
     #[test]

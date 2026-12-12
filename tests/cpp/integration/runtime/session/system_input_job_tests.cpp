@@ -26,6 +26,8 @@ using test_support::nested_job_child;
 using test_support::owned_handle;
 
 constexpr DWORD child_signal_timeout_ms{10'000U};
+// Wine requires PROCESS_QUERY_INFORMATION for IsProcessInJob.
+constexpr DWORD companion_access{SYNCHRONIZE | PROCESS_QUERY_INFORMATION};
 
 [[nodiscard]] wire::handshake test_hello() {
     wire::handshake hello{.type = wire::kind::hello};
@@ -204,13 +206,29 @@ TEST_CASE("runtime.system_input.job_qualification_child", "[.owned-child]") {
     const auto game_window =
         "GAME_HWND=" + std::to_string(reinterpret_cast<std::uintptr_t>(window.get())) + "\n";
     REQUIRE(test_support::write_child_line(game_window));
-    REQUIRE(test_support::wait_for_arm());
 
     const auto generation = qualification::wait_for(transport,
         window.get(),
         qualification::expected_event::grant,
         child_signal_timeout_ms);
     REQUIRE(generation != 0U);
+
+    // Keep the input lease alive while the parent verifies that a second
+    // companion reports Busy.
+    const auto deadline = GetTickCount64() + child_signal_timeout_ms;
+    const HANDLE control = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD available{};
+    while (available == 0U) {
+        const auto now = GetTickCount64();
+        REQUIRE(now < deadline);
+        static_cast<void>(qualification::wait_for(transport,
+            window.get(),
+            qualification::expected_event::ping,
+            static_cast<DWORD>(deadline - now)));
+        REQUIRE(PeekNamedPipe(control, nullptr, 0U, nullptr, &available, nullptr) != FALSE);
+    }
+    REQUIRE(test_support::wait_for_arm());
+
     qualification::send_source(transport,
         window.get(),
         {.type = wire::kind::baseline, .generation = generation, .sequence = 1U});
@@ -248,8 +266,7 @@ TEST_CASE("runtime.system_input.activation_succeeds_with_residual_job_membership
     REQUIRE(
         test_support::wait_for_child_line(child, "COMPANION_PID=", line, child_signal_timeout_ms));
     const DWORD companion_pid = read_companion_pid(line);
-    owned_handle companion{
-        OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, companion_pid)};
+    owned_handle companion{OpenProcess(companion_access, FALSE, companion_pid)};
     REQUIRE(companion != nullptr);
 
     CHECK(is_in_job(companion.get(), outer.get()));
@@ -287,8 +304,7 @@ TEST_CASE("runtime.system_input.non_breakaway_fallback_activates_inside_nested_j
     REQUIRE(
         test_support::wait_for_child_line(child, "COMPANION_PID=", line, child_signal_timeout_ms));
     const DWORD companion_pid = read_companion_pid(line);
-    owned_handle companion{
-        OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, companion_pid)};
+    owned_handle companion{OpenProcess(companion_access, FALSE, companion_pid)};
     REQUIRE(companion != nullptr);
 
     CHECK(is_in_job(companion.get(), outer.get()));
@@ -316,8 +332,7 @@ TEST_CASE("runtime.system_input.outer_job_can_kill_game_and_companion_without_ke
     REQUIRE(
         test_support::wait_for_child_line(child, "COMPANION_PID=", line, child_signal_timeout_ms));
     const DWORD companion_pid = read_companion_pid(line);
-    owned_handle companion{
-        OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, companion_pid)};
+    owned_handle companion{OpenProcess(companion_access, FALSE, companion_pid)};
     REQUIRE(companion != nullptr);
 
     REQUIRE(is_in_job(companion.get(), outer.get()));
@@ -388,8 +403,7 @@ void verify_release_after_game_termination(const termination_scope scope) {
     std::string line;
     REQUIRE(test_support::wait_for_child_line(child, "COMPANION_", line, child_signal_timeout_ms));
     const DWORD companion_pid = read_companion_pid(line);
-    owned_handle companion{
-        OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, companion_pid)};
+    owned_handle companion{OpenProcess(companion_access, FALSE, companion_pid)};
     REQUIRE(companion != nullptr);
 
     REQUIRE(is_in_job(companion.get(), outer.get()));

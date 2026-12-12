@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use windows_sys::Win32::Foundation::{ERROR_GEN_FAILURE, ERROR_SUCCESS, FILETIME};
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Threading::{
@@ -27,8 +28,17 @@ use windows_sys::Win32::{
         GetUserObjectInformationW, OpenInputDesktop, UOI_NAME,
     },
 };
+use windows_sys::core::{s, w};
 
 static QPC_FREQUENCY: OnceLock<Result<u64, i32>> = OnceLock::new();
+
+pub(super) fn is_wine() -> bool {
+    // SAFETY: ntdll stays loaded for the process lifetime. Both names are nul-terminated.
+    unsafe {
+        let ntdll = GetModuleHandleW(w!("ntdll.dll"));
+        !ntdll.is_null() && GetProcAddress(ntdll, s!("wine_get_version")).is_some()
+    }
+}
 
 pub(super) fn wait_for_messages_and_handles(handles: &[HANDLE], timeout_ms: u32) -> u32 {
     let count = u32::try_from(handles.len()).unwrap_or(u32::MAX);
