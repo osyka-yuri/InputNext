@@ -1,5 +1,6 @@
 #include "input/keyboard_key.hpp"
 #include "input/program.hpp"
+#include "input/system_bindings.hpp"
 #include "input/system_input_events.hpp"
 #include "runtime/system_input/bridge_configuration.hpp"
 #include "runtime/system_input/wire.hpp"
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -34,6 +36,19 @@ constexpr std::uint64_t generation{0x0102'0304'0506'0708};
 constexpr std::uint64_t sequence{0x1112'1314'1516'1718};
 constexpr std::uint64_t connection{0x2122'2324'2526'2728};
 constexpr std::uint64_t captured_qpc{0x3132'3334'3536'3738};
+
+static_assert(static_cast<std::uint8_t>(system_binding_kind::none) == 0U);
+static_assert(static_cast<std::uint8_t>(system_binding_kind::physical) == 1U);
+static_assert(static_cast<std::uint8_t>(system_binding_kind::swipe_left) == 2U);
+static_assert(static_cast<std::uint8_t>(system_binding_kind::two_finger_tap) == 7U);
+static_assert(
+    input::indexed_gesture_kind(0U) == std::bit_cast<system_binding_kind>(std::uint8_t{0x80U}));
+static_assert(
+    input::indexed_gesture_kind(63U) == std::bit_cast<system_binding_kind>(std::uint8_t{0xbfU}));
+static_assert(
+    input::indexed_gesture_kind(input::system_binding_capacity) == system_binding_kind::none);
+static_assert(input::is_indexed_gesture(std::bit_cast<system_binding_kind>(std::uint8_t{0xbfU})));
+static_assert(!input::is_indexed_gesture(system_binding_kind::tap));
 
 [[nodiscard]] handshake mixed_configuration() {
     handshake hello{.type = kind::hello};
@@ -169,6 +184,71 @@ TEST_CASE("runtime.system_input.ready_confirms_every_ordered_action_and_binding"
     }
     CHECK(ready.configuration.binding_count == hello.configuration.binding_count);
     CHECK_FALSE(ready_matches_hello(hello, ready));
+}
+
+TEST_CASE("runtime.system_input.indexed_gesture_codes_match_their_catalogue_slots",
+    "[integration][runtime][system-input][wire]") {
+    handshake hello{.type = kind::hello};
+    auto& config = hello.configuration;
+    config.bindings[0] = {.kind = system_binding_kind::physical, .count = 1U};
+    config.bindings[1] = {.kind = input::indexed_gesture_kind(1U), .first = 1U, .count = 1U};
+    config.actions[0] = {.kind = system_action_kind::key, .value = 0x1dU};
+    config.actions[1] = {.kind = system_action_kind::key, .value = 0x3fU};
+    config.binding_count = 2U;
+    config.action_count = 2U;
+    REQUIRE(inspect(config).has_value());
+
+    auto ready = hello;
+    ready.type = kind::ready;
+    CHECK(ready_matches_hello(hello, ready));
+
+    config.bindings[1].kind = input::indexed_gesture_kind(0U);
+    CHECK_FALSE(inspect(config).has_value());
+    config.bindings[1].kind = input::indexed_gesture_kind(1U);
+    config.bindings[1].touch_dependent = true;
+    CHECK_FALSE(inspect(config).has_value());
+
+    handshake indexed_drag{.type = kind::hello};
+    indexed_drag.configuration.bindings[0] = {.kind = input::indexed_gesture_kind(0U), .count = 1U};
+    indexed_drag.configuration.actions[0] = {.kind = system_action_kind::mouse, .value = 1U};
+    indexed_drag.configuration.binding_count = 1U;
+    indexed_drag.configuration.action_count = 1U;
+    indexed_drag.configuration.pointer_enabled = true;
+    indexed_drag.configuration.drag_enabled = true;
+    CHECK_FALSE(inspect(indexed_drag.configuration).has_value());
+
+    const auto indexed = input::indexed_gesture_kind(1U);
+    message observation{.type = kind::observation,
+        .generation = 1U,
+        .sequence = 1U,
+        .connection = 1U,
+        .observation_qpc = 1U,
+        .held = held_update::unchanged,
+        .gesture = indexed};
+    frame_buffer bytes{};
+    std::size_t size{};
+    config.bindings[1].touch_dependent = false;
+    CHECK(encode(observation, bytes, size));
+    observation.tap_token = 1U;
+    CHECK_FALSE(encode(observation, bytes, size));
+}
+
+TEST_CASE("runtime.system_input.bridge_rejects_an_unconfigured_indexed_gesture",
+    "[integration][runtime][system-input][wire]") {
+    const auto indexed = input::indexed_gesture_kind(1U);
+    input::program_builder builder;
+    builder.set_touchpad_cursor_enabled(true);
+    const auto mappings = builder.build();
+    if (!mappings.has_value()) {
+        FAIL("The touchpad cursor settings compile");
+        return;
+    }
+    const auto unconfigured = detail::bridge_configuration::from_program(*mappings);
+    if (!unconfigured.has_value()) {
+        FAIL("The empty gesture catalogue is valid with pointer support");
+        return;
+    }
+    CHECK(!unconfigured->allows(frame{.kind = frame_kind::observation, .gesture = indexed}));
 }
 
 TEST_CASE("runtime.system_input.the_bridge_admits_binding_masks_by_the_installed_catalogue",

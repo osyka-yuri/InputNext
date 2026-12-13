@@ -6,6 +6,7 @@
 )]
 
 mod action_ownership;
+mod indexed_gestures;
 mod recovery;
 mod tap_drag;
 

@@ -49,7 +49,9 @@ void put(std::uint8_t* bytes, std::size_t offset, UInt value) noexcept {
 }
 
 [[nodiscard]] constexpr bool is_gesture(system_binding_kind type) noexcept {
-    return type >= system_binding_kind::swipe_left && type <= system_binding_kind::two_finger_tap;
+    return (type >= system_binding_kind::swipe_left &&
+               type <= system_binding_kind::two_finger_tap) ||
+           input::is_indexed_gesture(type);
 }
 
 [[nodiscard]] constexpr bool valid_action(system_action action) noexcept {
@@ -315,7 +317,9 @@ std::optional<catalogue_masks> inspect(const catalogue& value) noexcept {
         const bool physical = binding.kind == system_binding_kind::physical;
         if (physical ? last_gesture != system_binding_kind::none
                      : !is_gesture(binding.kind) || binding.touch_dependent ||
-                           binding.kind <= last_gesture) {
+                           binding.kind <= last_gesture ||
+                           (input::is_indexed_gesture(binding.kind) &&
+                               binding.kind != input::indexed_gesture_kind(index))) {
             return std::nullopt;
         }
         if (binding.count == 0U || binding.first != cursor ||

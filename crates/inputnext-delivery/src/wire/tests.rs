@@ -6,10 +6,14 @@
 )]
 
 use super::{
-    BindingKind, HandshakeKind, HeldUpdate, Message, Observation, SessionConfiguration, WireError,
-    decode_frame, decode_handshake, payload_len_from_header,
+    BindingKind, HandshakeKind, HeldUpdate, INDEXED_GESTURE_ID_BASE, INDEXED_GESTURE_ID_LAST,
+    IndexedGestureIndex, Message, Observation, SessionConfiguration, WireError, decode_frame,
+    decode_handshake, payload_len_from_header,
 };
-use crate::{Action, Binding, Gesture, KeyCode, MAX_ACTIONS, MAX_BINDINGS, Target, WheelDirection};
+use crate::{
+    Action, Binding, Gesture, KeyCode, MAX_ACTIONS, MAX_BINDINGS, MouseButton, Target,
+    WheelDirection,
+};
 use std::vec::Vec;
 
 const VECTORS: &str = include_str!("../../../../tests/support/system_input/wire_vectors.inc");
@@ -113,6 +117,168 @@ fn full_catalogue_uses_independent_binding_and_action_limits() {
     assert_eq!(configuration.bindings()[63].first, 254);
     assert_eq!(configuration.bindings()[63].count, 1);
     assert_eq!(configuration.actions(63).len(), 1);
+}
+
+#[test]
+fn indexed_gesture_ids_preserve_legacy_codes_and_reserve_only_the_defined_range() {
+    assert_eq!(
+        [
+            BindingKind::None.id(),
+            BindingKind::Physical.id(),
+            BindingKind::SwipeLeft.id(),
+            BindingKind::SwipeRight.id(),
+            BindingKind::SwipeUp.id(),
+            BindingKind::SwipeDown.id(),
+            BindingKind::Tap.id(),
+            BindingKind::TwoFingerTap.id(),
+        ],
+        [0, 1, 2, 3, 4, 5, 6, 7]
+    );
+    for (slot, id) in (0x80..=0xbf).enumerate() {
+        let kind = BindingKind::indexed_gesture(slot).expect("valid gesture slot");
+        assert_eq!(kind.id(), id);
+        assert_eq!(kind.indexed_gesture_index(), Some(slot));
+        assert_eq!(BindingKind::from_id(id), Some(kind));
+    }
+    assert_eq!(BindingKind::indexed_gesture(64), None);
+    assert_eq!(BindingKind::indexed_gesture(usize::MAX), None);
+    assert_eq!(BindingKind::from_id(0xc0), None);
+    assert_eq!(
+        IndexedGestureIndex::new(0).map(IndexedGestureIndex::get),
+        Some(0)
+    );
+    assert_eq!(
+        IndexedGestureIndex::new(MAX_BINDINGS - 1).map(IndexedGestureIndex::get),
+        Some(MAX_BINDINGS - 1)
+    );
+    assert_eq!(IndexedGestureIndex::new(MAX_BINDINGS), None);
+    assert_eq!(INDEXED_GESTURE_ID_LAST, 0xbf);
+
+    for id in u8::MIN..=u8::MAX {
+        let expected = matches!(
+            id,
+            0..=7 | INDEXED_GESTURE_ID_BASE..=INDEXED_GESTURE_ID_LAST
+        );
+        assert_eq!(BindingKind::from_id(id).is_some(), expected, "{id:#04x}");
+    }
+}
+
+#[test]
+fn indexed_gestures_use_their_full_catalogue_slot_without_extra_authority() {
+    let physical_key = KeyCode::new(0x1d).expect("physical key");
+    let gesture_key = KeyCode::new(0x3f).expect("gesture key");
+    let actions = [
+        Action::Held(Target::Key(physical_key)),
+        Action::Held(Target::Key(gesture_key)),
+    ];
+    let indexed = BindingKind::indexed_gesture(1).expect("second catalogue slot");
+    let bindings = [
+        Binding {
+            kind: BindingKind::Physical,
+            touch_dependent: false,
+            first: 0,
+            count: 1,
+        },
+        Binding {
+            kind: indexed,
+            touch_dependent: false,
+            first: 1,
+            count: 1,
+        },
+    ];
+    let configuration = SessionConfiguration::new(&bindings, &actions, false, false, false)
+        .expect("indexed gesture occupies its own slot");
+    assert_eq!(configuration.gesture_binding(indexed), Some(1));
+
+    let observation = Observation {
+        generation: 1,
+        sequence: 1,
+        connection_id: 1,
+        captured_qpc: 1,
+        held: HeldUpdate::Unchanged,
+        wheel_edges: 0,
+        gesture: Some(Gesture {
+            kind: indexed,
+            tap_token: 0,
+        }),
+    };
+    assert!(configuration.allows_observation(&observation));
+    assert!(!configuration.allows_observation(&Observation {
+        gesture: Some(Gesture {
+            kind: indexed,
+            tap_token: 1,
+        }),
+        ..observation
+    }));
+    assert!(!configuration.allows_observation(&Observation {
+        gesture: Some(Gesture {
+            kind: BindingKind::indexed_gesture(0).expect("first catalogue slot"),
+            tap_token: 0,
+        }),
+        ..observation
+    }));
+
+    let wrong_slot = [
+        bindings[0],
+        Binding {
+            kind: BindingKind::indexed_gesture(0).expect("first catalogue slot"),
+            ..bindings[1]
+        },
+    ];
+    assert!(SessionConfiguration::new(&wrong_slot, &actions, false, false, false).is_err());
+    let touch_dependent = [
+        bindings[0],
+        Binding {
+            touch_dependent: true,
+            ..bindings[1]
+        },
+    ];
+    assert!(SessionConfiguration::new(&touch_dependent, &actions, false, false, false).is_err());
+
+    let indexed_lmb = [Binding {
+        kind: BindingKind::indexed_gesture(0).expect("first catalogue slot"),
+        touch_dependent: false,
+        first: 0,
+        count: 1,
+    }];
+    let lmb_action = [Action::Held(Target::Mouse(
+        MouseButton::from_id(1).expect("left mouse button"),
+    ))];
+    assert!(SessionConfiguration::new(&indexed_lmb, &lmb_action, true, false, true).is_err());
+
+    let unconfigured =
+        SessionConfiguration::new(&bindings[..1], &actions[..1], false, false, false)
+            .expect("physical-only catalogue");
+    assert!(!unconfigured.allows_observation(&observation));
+}
+
+#[test]
+fn indexed_gesture_range_matches_the_entire_binding_catalogue() {
+    let mut bindings = [Binding {
+        kind: BindingKind::Physical,
+        touch_dependent: false,
+        first: 0,
+        count: 1,
+    }; MAX_BINDINGS];
+    let actions = [Action::Wheel(WheelDirection::Up); MAX_BINDINGS];
+    for (index, binding) in bindings.iter_mut().enumerate() {
+        binding.first = u8::try_from(index).expect("slot fits the action offset");
+    }
+    let last_slot = MAX_BINDINGS - 1;
+    let last_gesture = BindingKind::indexed_gesture(last_slot).expect("last binding slot");
+    bindings[last_slot].kind = last_gesture;
+
+    let configuration = SessionConfiguration::new(&bindings, &actions, false, false, false)
+        .expect("full catalogue");
+    assert_eq!(last_gesture.id(), INDEXED_GESTURE_ID_LAST);
+    assert_eq!(
+        configuration.gesture_binding(last_gesture),
+        Some(u8::try_from(last_slot).expect("binding ID fits"))
+    );
+
+    bindings[last_slot].kind =
+        BindingKind::indexed_gesture(last_slot - 1).expect("preceding binding slot");
+    assert!(SessionConfiguration::new(&bindings, &actions, false, false, false).is_err());
 }
 
 #[test]

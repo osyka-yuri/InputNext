@@ -6,32 +6,59 @@ use super::{
 };
 use crate::Action;
 
+const INDEXED_GESTURE_CAPACITY: u8 = 64;
 /// Maximum number of canonical rules in one session catalogue.
-pub const MAX_BINDINGS: usize = 64;
+pub const MAX_BINDINGS: usize = INDEXED_GESTURE_CAPACITY as usize;
+/// First stable wire identifier reserved for a gesture at its catalogue slot.
+pub const INDEXED_GESTURE_ID_BASE: u8 = 0x80;
+/// Last stable wire identifier reserved for a gesture at its catalogue slot.
+pub const INDEXED_GESTURE_ID_LAST: u8 = INDEXED_GESTURE_ID_BASE + INDEXED_GESTURE_CAPACITY - 1;
 /// Maximum number of ordered actions in one session catalogue.
 pub const MAX_ACTIONS: usize = 255;
 
+/// Valid zero-based slot encoded by an indexed gesture binding kind.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct IndexedGestureIndex(u8);
+
+impl IndexedGestureIndex {
+    /// Constructs a catalogue slot that fits in the indexed gesture wire range.
+    #[must_use]
+    pub fn new(index: usize) -> Option<Self> {
+        u8::try_from(index)
+            .ok()
+            .filter(|index| *index < INDEXED_GESTURE_CAPACITY)
+            .map(Self)
+    }
+
+    /// Returns the zero-based catalogue slot.
+    #[must_use]
+    pub const fn get(self) -> usize {
+        self.0 as usize
+    }
+}
+
 /// Stable kind of a rule in the session catalogue.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-#[repr(u8)]
 pub enum BindingKind {
     /// Reserved absence value used only by observation payloads and fixed storage padding.
-    None = 0,
+    None,
     /// A physical source or controller chord. Multiple physical rules share this kind; their
     /// catalogue order is the arbiter priority chosen by the host.
-    Physical = 1,
+    Physical,
     /// A one-finger left swipe.
-    SwipeLeft = 2,
+    SwipeLeft,
     /// A one-finger right swipe.
-    SwipeRight = 3,
+    SwipeRight,
     /// A one-finger upward swipe.
-    SwipeUp = 4,
+    SwipeUp,
     /// A one-finger downward swipe.
-    SwipeDown = 5,
+    SwipeDown,
     /// A one-finger tap.
-    Tap = 6,
+    Tap,
     /// A two-finger tap.
-    TwoFingerTap = 7,
+    TwoFingerTap,
+    /// An additional gesture pulse identified by its exact slot in the full binding catalogue.
+    IndexedGesture(IndexedGestureIndex),
 }
 
 impl BindingKind {
@@ -47,6 +74,9 @@ impl BindingKind {
             5 => Some(Self::SwipeDown),
             6 => Some(Self::Tap),
             7 => Some(Self::TwoFingerTap),
+            INDEXED_GESTURE_ID_BASE..=INDEXED_GESTURE_ID_LAST => Some(Self::IndexedGesture(
+                IndexedGestureIndex(id - INDEXED_GESTURE_ID_BASE),
+            )),
             _ => None,
         }
     }
@@ -54,7 +84,38 @@ impl BindingKind {
     /// Returns the stable wire identifier.
     #[must_use]
     pub const fn id(self) -> u8 {
-        self as u8
+        match self {
+            Self::None => 0,
+            Self::Physical => 1,
+            Self::SwipeLeft => 2,
+            Self::SwipeRight => 3,
+            Self::SwipeUp => 4,
+            Self::SwipeDown => 5,
+            Self::Tap => 6,
+            Self::TwoFingerTap => 7,
+            Self::IndexedGesture(index) => INDEXED_GESTURE_ID_BASE + index.0,
+        }
+    }
+
+    /// Creates the indexed pulse kind for a catalogue slot, if it is within capacity.
+    #[must_use]
+    pub fn indexed_gesture(index: usize) -> Option<Self> {
+        IndexedGestureIndex::new(index).map(Self::IndexedGesture)
+    }
+
+    /// Returns whether this is a valid kind in the indexed gesture pulse range.
+    #[must_use]
+    pub const fn is_indexed_gesture(self) -> bool {
+        matches!(self, Self::IndexedGesture(_))
+    }
+
+    /// Returns the catalogue slot encoded by this indexed gesture kind.
+    #[must_use]
+    pub fn indexed_gesture_index(self) -> Option<usize> {
+        match self {
+            Self::IndexedGesture(index) => Some(index.get()),
+            _ => None,
+        }
     }
 
     /// Returns whether this kind represents a touch gesture.
@@ -68,7 +129,7 @@ impl BindingKind {
                 | Self::SwipeDown
                 | Self::Tap
                 | Self::TwoFingerTap
-        )
+        ) || self.is_indexed_gesture()
     }
 }
 
@@ -254,6 +315,13 @@ impl SessionConfiguration {
         if !kind.is_gesture() {
             return None;
         }
+        if let Some(index) = kind.indexed_gesture_index() {
+            return self
+                .bindings()
+                .get(index)
+                .filter(|binding| binding.kind == kind)
+                .and_then(|_| u8::try_from(index).ok());
+        }
         self.bindings()
             .iter()
             .rposition(|binding| binding.kind == kind)
@@ -366,6 +434,15 @@ fn inspect_bindings(
         if !physical && !binding.kind.is_gesture() {
             return Err(WireError::InvalidField {
                 field: "binding kind",
+            });
+        }
+        if binding
+            .kind
+            .indexed_gesture_index()
+            .is_some_and(|slot| slot != index)
+        {
+            return Err(WireError::InvalidField {
+                field: "indexed gesture slot",
             });
         }
         if (physical && previous_kind != BindingKind::Physical)

@@ -13,8 +13,9 @@ mod layout;
 mod tests;
 
 pub use catalogue::{
-    Binding, BindingKind, Gesture, Handshake, HandshakeKind, HeldUpdate, MAX_ACTIONS, MAX_BINDINGS,
-    Observation, SessionConfiguration,
+    Binding, BindingKind, Gesture, Handshake, HandshakeKind, HeldUpdate, INDEXED_GESTURE_ID_BASE,
+    INDEXED_GESTURE_ID_LAST, IndexedGestureIndex, MAX_ACTIONS, MAX_BINDINGS, Observation,
+    SessionConfiguration,
 };
 pub use layout::{HEADER_SIZE, MAX_FRAME_SIZE};
 

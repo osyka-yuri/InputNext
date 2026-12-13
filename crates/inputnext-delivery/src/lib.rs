@@ -21,7 +21,8 @@ pub use targets::{
     WheelAxis, WheelDirection,
 };
 pub use wire::{
-    Binding, BindingKind, Gesture, HEADER_SIZE, Handshake, HandshakeKind, HeldUpdate, MAX_ACTIONS,
+    Binding, BindingKind, Gesture, HEADER_SIZE, Handshake, HandshakeKind, HeldUpdate,
+    INDEXED_GESTURE_ID_BASE, INDEXED_GESTURE_ID_LAST, IndexedGestureIndex, MAX_ACTIONS,
     MAX_BINDINGS, MAX_FRAME_SIZE, Message, Observation, REASON_ABANDONED_MUTEX, REASON_BOOTSTRAP,
     REASON_BUSY, REASON_DELIVERY, REASON_PROTOCOL, SessionConfiguration, WireError, decode_frame,
     decode_handshake, encode_frame, encode_handshake, payload_len_from_header,

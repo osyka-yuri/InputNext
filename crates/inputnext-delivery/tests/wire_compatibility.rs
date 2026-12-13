@@ -7,7 +7,8 @@ use inputnext_delivery::wire::{
     REASON_ABANDONED_MUTEX, REASON_BOOTSTRAP, REASON_BUSY, REASON_DELIVERY, REASON_PROTOCOL,
 };
 use inputnext_delivery::{
-    Action, Binding, BindingKind, Handshake, HandshakeKind, KeyCode, MAX_FRAME_SIZE, Message,
+    Action, ApplyOutcome, Binding, BindingKind, DeliveryReducer, Direction, Handshake,
+    HandshakeKind, KeyCode, MAX_FRAME_SIZE, Message, OperationSource, PendingAction,
     SessionConfiguration, Target, WireError, decode_frame, decode_handshake, encode_frame,
     encode_handshake, keys::is_catalogued,
 };
@@ -38,6 +39,24 @@ fn vectors() -> impl Iterator<Item = (&'static str, bool, Vec<u8>)> {
 
 fn is_handshake(frame: &[u8]) -> bool {
     matches!(u16::from_le_bytes([frame[6], frame[7]]), 1 | 2)
+}
+
+fn mutation_round_trips_when_accepted(frame: &[u8], handshake: bool, context: &str) -> bool {
+    let mut output = [0; MAX_FRAME_SIZE];
+    if handshake {
+        let Ok(decoded) = decode_handshake(frame) else {
+            return false;
+        };
+        let size = encode_handshake(&decoded, &mut output).expect("encode accepted mutation");
+        assert_eq!(&output[..size], frame, "{context}");
+    } else {
+        let Ok(decoded) = decode_frame(frame) else {
+            return false;
+        };
+        let size = encode_frame(&decoded, &mut output).expect("encode accepted mutation");
+        assert_eq!(&output[..size], frame, "{context}");
+    }
+    true
 }
 
 #[test]
@@ -71,8 +90,176 @@ fn wire_matches_shared_cpp_vectors() {
             assert!(result.is_err(), "malformed fixture accepted: {name}");
         }
     }
-    assert_eq!(valid, 31);
-    assert_eq!(invalid, 37);
+    assert_eq!(valid, 36);
+    assert_eq!(invalid, 41);
+}
+
+#[test]
+fn valid_wire_frames_reject_every_truncation_and_trailing_byte() {
+    for (name, accepted, bytes) in vectors() {
+        if !accepted {
+            continue;
+        }
+        let handshake = is_handshake(&bytes);
+        for length in 0..bytes.len() {
+            let prefix = &bytes[..length];
+            let result = if handshake {
+                decode_handshake(prefix).map(|_| ())
+            } else {
+                decode_frame(prefix).map(|_| ())
+            };
+            assert!(result.is_err(), "{name}: accepted {length}-byte prefix");
+        }
+
+        let mut trailing = bytes;
+        trailing.push(0);
+        let result = if handshake {
+            decode_handshake(&trailing).map(|_| ())
+        } else {
+            decode_frame(&trailing).map(|_| ())
+        };
+        assert!(result.is_err(), "{name}: accepted a trailing byte");
+    }
+}
+
+#[test]
+fn single_bit_wire_mutations_are_rejected_or_remain_canonical() {
+    const MUTATION_FIXTURES: [&str; 3] = [
+        "hello_indexed_gesture_slot_1",
+        "observation_mixed",
+        "observation_indexed_gesture_slot_1",
+    ];
+    let mut accepted_mutations = 0_usize;
+    let mut rejected_mutations = 0_usize;
+    let mut selected_fixtures = 0_usize;
+    for (name, accepted, bytes) in vectors() {
+        if !MUTATION_FIXTURES.contains(&name) {
+            continue;
+        }
+        assert!(accepted, "mutation control must decode: {name}");
+        selected_fixtures += 1;
+        let handshake = is_handshake(&bytes);
+        for offset in 0..bytes.len() {
+            for bit in 0..u8::BITS {
+                let mut mutation = bytes.clone();
+                mutation[offset] ^= 1_u8 << bit;
+                let context = format!("{name}: byte {offset}, bit {bit}");
+                if mutation_round_trips_when_accepted(&mutation, handshake, &context) {
+                    accepted_mutations += 1;
+                } else {
+                    rejected_mutations += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(selected_fixtures, MUTATION_FIXTURES.len());
+    assert!(
+        accepted_mutations > 0,
+        "valid mutations exercise the encoder"
+    );
+    assert!(
+        rejected_mutations > 0,
+        "invalid mutations exercise validation"
+    );
+}
+
+#[test]
+fn indexed_gesture_slot_mutations_obey_the_binding_catalogue_index() {
+    let mut frame = vectors()
+        .into_iter()
+        .find(|(name, accepted, _)| *name == "hello_indexed_gesture_slot_1" && *accepted)
+        .expect("indexed gesture slot fixture")
+        .2;
+    assert!(
+        decode_handshake(&frame).is_ok(),
+        "fixture is a valid control"
+    );
+
+    let matching_kind = frame
+        .iter()
+        .enumerate()
+        .filter_map(|(index, byte)| (*byte == 0x81).then_some(index))
+        .collect::<Vec<_>>();
+    assert_eq!(matching_kind.len(), 1, "fixture has one slot-1 identifier");
+    let kind_offset = matching_kind[0];
+    for invalid_kind in [0x80, 0x82, 0xbf, 0xc0] {
+        frame[kind_offset] = invalid_kind;
+        assert!(
+            decode_handshake(&frame).is_err(),
+            "binding index 1 must reject kind {invalid_kind:#04x}"
+        );
+    }
+}
+
+#[test]
+fn indexed_gesture_wire_frame_pulses_its_exact_reducer_binding() {
+    let fixture = |expected_name| {
+        vectors()
+            .into_iter()
+            .find(|(name, accepted, _)| *name == expected_name && *accepted)
+            .expect("indexed gesture fixture")
+            .2
+    };
+    let hello = decode_handshake(&fixture("hello_indexed_gesture_slot_1"))
+        .expect("valid indexed gesture handshake");
+    let Message::Observation(observation) =
+        decode_frame(&fixture("observation_indexed_gesture_slot_1"))
+            .expect("valid indexed gesture observation")
+    else {
+        panic!("indexed gesture fixture is an observation");
+    };
+    let generation = observation.generation;
+    let connection_id = observation.connection_id;
+    let Action::Held(target) = hello.configuration.actions(1)[0] else {
+        panic!("indexed gesture binds a held target");
+    };
+    let mut reducer = DeliveryReducer::new(hello.configuration);
+    assert_eq!(
+        reducer.apply(&Message::Grant { generation }),
+        Ok(ApplyOutcome::Applied)
+    );
+    assert_eq!(
+        reducer.apply(&Message::Baseline {
+            generation,
+            sequence: 1,
+            connection_id,
+            captured_qpc: 1,
+        }),
+        Ok(ApplyOutcome::Applied)
+    );
+    assert_eq!(
+        reducer.apply(&Message::PointerReady {
+            generation,
+            sequence: 2,
+            connection_id,
+            captured_qpc: 1,
+        }),
+        Ok(ApplyOutcome::Applied)
+    );
+    assert_eq!(
+        reducer.apply(&Message::Observation(observation)),
+        Ok(ApplyOutcome::Applied)
+    );
+
+    let Some(PendingAction::Held(down)) = reducer.next_action().expect("reducer state") else {
+        panic!("indexed gesture emits its configured down");
+    };
+    assert_eq!(down.operation.target, target);
+    assert_eq!(down.operation.direction, Direction::Down);
+    assert!(matches!(down.source, OperationSource::Contact { .. }));
+    reducer
+        .complete_action(down.id, true)
+        .expect("complete pulse down");
+
+    let Some(PendingAction::Held(up)) = reducer.next_action().expect("reducer state") else {
+        panic!("indexed gesture emits its configured release");
+    };
+    assert_eq!(up.operation.target, target);
+    assert_eq!(up.operation.direction, Direction::Up);
+    reducer
+        .complete_action(up.id, true)
+        .expect("complete pulse release");
+    assert_eq!(reducer.next_action().expect("settled reducer"), None);
 }
 
 #[test]
