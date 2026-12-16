@@ -37,7 +37,9 @@ fn fixture() -> Result<tempfile::TempDir> {
 #[test]
 fn checks_standalone_and_composite_bash_without_interpreting_github_expressions() -> Result<()> {
     let directory = fixture()?;
-    let standalone = directory.path().join("tools/example.sh");
+    let nested = directory.path().join("tools/a/b/c/d/e/f/g/h/i/j/k/l");
+    fs::create_dir_all(&nested)?;
+    let standalone = nested.join("example.sh");
     fs::write(&standalone, "#!/usr/bin/env bash\nprintf '%s' \"$VALUE\"\n")?;
     fs::write(
         directory.path().join(".github/actions/example/action.yml"),

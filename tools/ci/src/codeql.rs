@@ -128,7 +128,8 @@ fn sarif_files(path: &Path) -> Result<Vec<PathBuf>> {
             metadata.is_dir(),
             "SARIF results path is not a file or directory"
         );
-        for entry in WalkDir::new(path).follow_links(false) {
+        // Keep the directory handle budget independent of the SARIF tree depth.
+        for entry in WalkDir::new(path).follow_links(false).max_open(10) {
             let entry = entry.context("could not enumerate SARIF results")?;
             let file_type = entry.file_type();
             ensure!(

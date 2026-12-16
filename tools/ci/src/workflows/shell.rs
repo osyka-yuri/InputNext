@@ -19,7 +19,10 @@ pub(super) fn check(root: &Path, shellcheck: &Path, runner: &mut dyn Runner) -> 
     let expressions = Regex::new(r"(?s)\$\{\{.*?\}\}")?;
     let mut scripts = Vec::new();
     for directory in [".github", "tools"] {
-        for entry in WalkDir::new(root.join(directory)).sort_by_file_name() {
+        for entry in WalkDir::new(root.join(directory))
+            .max_open(10)
+            .sort_by_file_name()
+        {
             let entry = entry.context("enumerate repository scripts")?;
             if !entry.file_type().is_file() {
                 continue;

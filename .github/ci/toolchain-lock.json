@@ -32,27 +32,27 @@
       }
     },
     "powershell": {
-      "version": "7.7.0",
+      "version": "7.7.1",
       "platforms": {
         "windows-x64": {
-          "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.7.0/PowerShell-7.7.0-win-x64.zip",
-          "sha256": "7c74e03b20a75b59715847439d046a6214b1863ee79b187872980f139bb4a05f",
+          "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/PowerShell-7.7.1-win-x64.zip",
+          "sha256": "8f4c3878c8da9a5a599c23294fd585ab3c4269a4ec140cf18b7904cdca132a48",
           "archive": "zip",
           "executable": "pwsh.exe",
           "probeArguments": [
             "-Version"
           ],
-          "versionRegex": "(?m)^PowerShell (?<version>7\\.7\\.0)$"
+          "versionRegex": "(?m)^PowerShell (?<version>7\\.7\\.1)$"
         },
         "linux-x64": {
-          "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.7.0/powershell-7.7.0-linux-x64.tar.gz",
-          "sha256": "c89d9c682d2c403dfe726f3df948e359675235a5bd6fab535776de69729ca0cb",
+          "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/powershell-7.7.1-linux-x64.tar.gz",
+          "sha256": "a65a8c81e51dbc4d4f492c737b0a0c635444107748bfb470b04819932dde79eb",
           "archive": "tar.gz",
           "executable": "pwsh",
           "probeArguments": [
             "-Version"
           ],
-          "versionRegex": "(?m)^PowerShell (?<version>7\\.7\\.0)$"
+          "versionRegex": "(?m)^PowerShell (?<version>7\\.7\\.1)$"
         }
       }
     },
@@ -72,27 +72,27 @@
       }
     },
     "gh": {
-      "version": "2.106.1",
+      "version": "2.108.0",
       "platforms": {
         "windows-x64": {
-          "url": "https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_windows_amd64.zip",
-          "sha256": "13a7ffb0aee8d0a172a6749916dd6d7b6b5013d4c3b08ef0533c6be769f61425",
+          "url": "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_amd64.zip",
+          "sha256": "fbf16c540c4c167fd0b55da15e52cd62ee47a36bdb54e3092583699eff301ef7",
           "archive": "zip",
           "executable": "bin/gh.exe",
           "probeArguments": [
             "--version"
           ],
-          "versionRegex": "(?m)^gh version (?<version>2\\.106\\.1)(?:\\s|$)"
+          "versionRegex": "(?m)^gh version (?<version>2\\.108\\.0)(?:\\s|$)"
         },
         "linux-x64": {
-          "url": "https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_linux_amd64.tar.gz",
-          "sha256": "1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d",
+          "url": "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz",
+          "sha256": "09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e",
           "archive": "tar.gz",
-          "executable": "gh_2.106.1_linux_amd64/bin/gh",
+          "executable": "gh_2.108.0_linux_amd64/bin/gh",
           "probeArguments": [
             "--version"
           ],
-          "versionRegex": "(?m)^gh version (?<version>2\\.106\\.1)(?:\\s|$)"
+          "versionRegex": "(?m)^gh version (?<version>2\\.108\\.0)(?:\\s|$)"
         }
       }
     },
@@ -188,15 +188,15 @@
   },
   "dependencies": {
     "gameInput": {
-      "sha256": "0fc7c39e80b89610cb302b4891dad2864e0eacca8c20fe4ad4062d12735b8316",
+      "sha256": "356bce505e679284497f78b72c675ae69b766562651fc6b35e05dcc454eccc95",
       "expectedPaths": [
         "native/include/GameInput.h",
         "native/bin/x64/GameInputRedist.dll",
         "native/bin/x86/GameInputRedist.dll"
       ],
-      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.gameinput/4.1.324/microsoft.gameinput.4.1.324.nupkg",
+      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.gameinput/4.1.327/microsoft.gameinput.4.1.327.nupkg",
       "extractRoot": ".",
-      "version": "4.1.324",
+      "version": "4.1.327",
       "archive": "zip"
     },
     "tomlplusplus": {
@@ -210,9 +210,9 @@
       "archive": "tar.gz"
     },
     "codeqlBundle": {
-      "version": "2.27.6",
-      "url": "https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.6/codeql-bundle-win64.tar.gz",
-      "sha256": "4e66fa176fd169c018aad7b2197cc2c24daf498f7558be62e9bde3d7fb2b495b",
+      "version": "2.27.7",
+      "url": "https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.7/codeql-bundle-win64.tar.gz",
+      "sha256": "567208220678647fa65691b3b697beea6d942c3c751bb3719575a36222929c56",
       "archive": "tar.gz",
       "extractRoot": ".",
       "expectedPaths": []
@@ -222,12 +222,12 @@
     "production": {
       "toolsetVersion": "14.52.37025",
       "vcvarsVersion": "14.52.37025",
-      "clFileVersionRegex": "^19\\.52\\.37029\\.0$",
+      "clFileVersionRegex": "^19\\.52\\.37032\\.0$",
       "bootstrapper": {
-        "url": "https://download.visualstudio.microsoft.com/download/pr/646c5a89-4d3a-4f43-985e-9c4c6771f304/6a3058c089e2564cac188178cf918d4cca106ea007f04c9f8bc52d7f5d7fe20f/vs_BuildTools.exe",
-        "sha256": "6a3058c089e2564cac188178cf918d4cca106ea007f04c9f8bc52d7f5d7fe20f",
-        "channelUri": "https://download.visualstudio.microsoft.com/download/pr/646c5a89-4d3a-4f43-985e-9c4c6771f304/43d701483efafe057301cc5ab9567ab82967689fe70ef3c2a9917118251f6497/VisualStudio.18.Release.chman",
-        "installChannelUri": "https://download.visualstudio.microsoft.com/download/pr/646c5a89-4d3a-4f43-985e-9c4c6771f304/43d701483efafe057301cc5ab9567ab82967689fe70ef3c2a9917118251f6497/VisualStudio.18.Release.chman"
+        "url": "https://download.visualstudio.microsoft.com/download/pr/9c7f87fc-cb71-46b9-8031-d25fdb20ff5a/dea6ceb162acfebec31d8e3b64f9e6b03dd7383cc43352061ea8d55217a71129/vs_BuildTools.exe",
+        "sha256": "dea6ceb162acfebec31d8e3b64f9e6b03dd7383cc43352061ea8d55217a71129",
+        "channelUri": "https://download.visualstudio.microsoft.com/download/pr/9c7f87fc-cb71-46b9-8031-d25fdb20ff5a/91ee9180c4de34c95db745767583cc920a6c81eeb1ef651aec62caeaa2117c37/VisualStudio.18.Release.chman",
+        "installChannelUri": "https://download.visualstudio.microsoft.com/download/pr/9c7f87fc-cb71-46b9-8031-d25fdb20ff5a/91ee9180c4de34c95db745767583cc920a6c81eeb1ef651aec62caeaa2117c37/VisualStudio.18.Release.chman"
       },
       "components": [
         "Microsoft.VisualStudio.Component.VC.14.52.x86.x64"

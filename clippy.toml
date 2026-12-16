@@ -1,2 +1,4 @@
-# Windows bindings use syn 2; clap and serde use syn 3.
-allowed-duplicate-crates = ["syn"]
+# Windows bindings use syn 2. Clap and Serde use syn 3.
+# Clap and walkdir use windows-sys 0.101. Tempfile and zip still require
+# windows-sys 0.61, which depends on a different version of windows-link.
+allowed-duplicate-crates = ["syn", "windows-link", "windows-sys"]

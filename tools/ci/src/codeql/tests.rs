@@ -1,4 +1,4 @@
-use super::{CodeqlArgs, parse_sarif_file, parse_severity};
+use super::{CodeqlArgs, parse_sarif_file, parse_severity, sarif_files};
 use crate::process::SystemRunner;
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
@@ -42,6 +42,24 @@ fn empty_report() -> Value {
             "results": []
         }]
     })
+}
+
+#[test]
+fn sarif_discovery_keeps_deep_reports_and_their_siblings() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let root = directory.path();
+    let deep = root.join("a/b/c/d/e/f/g/h/i/j/k/l");
+    fs::create_dir_all(&deep)?;
+    let nested = deep.join("nested.sarif");
+    let sibling = root.join("sibling.sarif");
+    for path in [&nested, &sibling] {
+        fs::write(path, serde_json::to_vec(&empty_report())?)?;
+    }
+    assert_eq!(
+        sarif_files(root)?,
+        [nested.canonicalize()?, sibling.canonicalize()?]
+    );
+    Ok(())
 }
 
 #[test]
