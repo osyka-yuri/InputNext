@@ -71,6 +71,7 @@ set(runtime_files
     sdk/input_next_core.h
     sdk/input_next_effects.h
     examples/inputnext.toml
+    examples/touchpad-gestures.toml
     examples/CMakeLists.txt
     licenses/third-party/Microsoft-GameInput.txt
     licenses/third-party/MIT-GameInput.txt
@@ -94,6 +95,10 @@ file(WRITE "${TEST_ROOT}/build-info.json"
 set(CMAKE_INSTALL_PREFIX "${TEST_ROOT}")
 include("${PROJECT_ROOT}/cmake/WritePackageManifest.cmake")
 verify(TRUE "valid runtime package")
+file(REMOVE "${TEST_ROOT}/examples/touchpad-gestures.toml")
+include("${PROJECT_ROOT}/cmake/WritePackageManifest.cmake")
+verify(FALSE "runtime package requires the gesture profile")
+file(WRITE "${TEST_ROOT}/examples/touchpad-gestures.toml" "controlled runtime package bytes")
 file(REMOVE "${TEST_ROOT}/bin/dinput8.dll")
 include("${PROJECT_ROOT}/cmake/WritePackageManifest.cmake")
 verify(FALSE "runtime package requires dinput8.dll")

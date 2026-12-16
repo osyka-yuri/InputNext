@@ -61,7 +61,8 @@ else()
         bin/dinput8.dll bin/inputnext-delivery.exe
         bin/GameInputRedist.dll bin/GameInputRawInputProxy.exe
         LICENSE README.md THIRD_PARTY_NOTICES.md build-info.json manifest.json
-        sdk/input_next_core.h sdk/input_next_effects.h examples/inputnext.toml examples/CMakeLists.txt
+        sdk/input_next_core.h sdk/input_next_effects.h examples/inputnext.toml
+        examples/touchpad-gestures.toml examples/CMakeLists.txt
         licenses/third-party/Microsoft-GameInput.txt licenses/third-party/MIT-GameInput.txt
         licenses/third-party/NOTICE-GameInput.txt licenses/third-party/MIT-tomlplusplus.txt
         licenses/third-party/MIT-windows-rs.txt

@@ -20,7 +20,8 @@ install(FILES LICENSE README.md THIRD_PARTY_NOTICES.md DESTINATION . COMPONENT R
 install(DIRECTORY licenses/ DESTINATION licenses COMPONENT Runtime)
 install(DIRECTORY docs/ DESTINATION docs COMPONENT Runtime FILES_MATCHING PATTERN "*.md")
 install(FILES sdk/input_next_core.h sdk/input_next_effects.h DESTINATION sdk COMPONENT Runtime)
-install(FILES examples/inputnext.toml examples/CMakeLists.txt DESTINATION examples COMPONENT Runtime)
+install(FILES examples/inputnext.toml examples/touchpad-gestures.toml examples/CMakeLists.txt
+    DESTINATION examples COMPONENT Runtime)
 foreach(example IN ITEMS core effects)
     install(DIRECTORY "examples/${example}/" DESTINATION "examples/${example}"
         COMPONENT Runtime FILES_MATCHING PATTERN "*.c" PATTERN "*.cpp" PATTERN "*.h")

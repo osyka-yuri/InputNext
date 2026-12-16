@@ -388,6 +388,7 @@ pub(super) fn runtime_required_files() -> &'static [&'static str] {
         "sdk/input_next_core.h",
         "sdk/input_next_effects.h",
         "examples/inputnext.toml",
+        "examples/touchpad-gestures.toml",
         "examples/CMakeLists.txt",
         "licenses/third-party/Microsoft-GameInput.txt",
         "licenses/third-party/MIT-GameInput.txt",
