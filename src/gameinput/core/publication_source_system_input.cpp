@@ -2,6 +2,7 @@
 
 #include "gameinput/core/discrete_input_tracker.hpp"
 #include "gameinput/reading_parts.hpp"
+#include "input/pointer_intent.hpp"
 #include "input/pointer_tracker.hpp"
 #include "input/program.hpp"
 #include "input/sources.hpp"
@@ -40,6 +41,14 @@ static_assert(system_swipe_sources.size() == swipe_binding_kinds.size());
 [[nodiscard]] input::system_binding_kind system_gesture(const input::pointer_intent& intent,
     const input::program& mappings) noexcept {
     switch (intent.kind) {
+    case input::pointer_intent_kind::mapped_gesture: {
+        const auto bindings = mappings.system_bindings();
+        if (intent.binding_id < bindings.size() &&
+            bindings[intent.binding_id].kind == input::indexed_gesture_kind(intent.binding_id)) {
+            return bindings[intent.binding_id].kind;
+        }
+        return input::system_binding_kind::none;
+    }
     case input::pointer_intent_kind::swipe: {
         const auto index = static_cast<std::size_t>(intent.swipe);
         if (index < system_swipe_sources.size() &&
@@ -91,6 +100,7 @@ void submit_pointer_control(system_input::input_sink& sink,
     };
     switch (intent.kind) {
     case input::pointer_intent_kind::none:
+    case input::pointer_intent_kind::mapped_gesture:
     case input::pointer_intent_kind::swipe:
     case input::pointer_intent_kind::tap:
     case input::pointer_intent_kind::two_finger_tap:
@@ -149,20 +159,24 @@ bool publication_source::has_pointer_tracker() const noexcept {
     return pointer_tracker_.has_value();
 }
 
-std::uint64_t publication_source::pointer_generation() const noexcept {
+bool publication_source::needs_pointer_clock(const std::uint64_t generation) const noexcept {
     std::scoped_lock lock{mutex_};
-    return pointer_generation_;
+    return pointer_generation_ != generation ||
+           (pointer_tracker_ && pointer_tracker_->awaiting_second_tap());
 }
 
-bool publication_source::begin_pointer_generation(const pointer_generation_seed seed) noexcept {
+bool publication_source::service_pointer_clock(const pointer_clock_sample sample) noexcept {
     std::scoped_lock lock{mutex_};
-    if (closed_ || !pointer_tracker_.has_value() || seed.generation == 0U || seed.cut == 0U ||
-        system_connection_ == 0U || seed.generation == pointer_generation_ ||
-        discrete_input_tracker_->generation() != seed.generation) {
+    if (closed_ || !pointer_tracker_ || sample.generation == 0U || sample.timestamp_us == 0U ||
+        system_connection_ == 0U || discrete_input_tracker_->generation() != sample.generation) {
         return false;
     }
-    pointer_tracker_->reset(seed.cut);
-    pointer_generation_ = seed.generation;
+    if (pointer_generation_ != sample.generation) {
+        pointer_tracker_->reset(sample.timestamp_us);
+        pointer_generation_ = sample.generation;
+    } else if (!callbacks_suspended_) {
+        publish_deferred_tap(pointer_tracker_->expire_tap(sample.timestamp_us));
+    }
     return true;
 }
 
@@ -247,11 +261,24 @@ void publication_source::seed_system_input(const system_input_seed_ticket ticket
 
 bool publication_source::observe_pointer_locked(const reading_parts& parts,
     input::pointer_intent& intent) noexcept {
-    if (callbacks_suspended_ || pointer_generation_ == 0U || !pointer_tracker_.has_value() ||
+    if (callbacks_suspended_ || pointer_generation_ == 0U ||
         discrete_input_tracker_->generation() != pointer_generation_ ||
         !discrete_input_tracker_->baseline_established()) {
         return false;
     }
+    return pointer_tracker_.has_value() &&
+           observe_touch_pointer_locked(*pointer_tracker_, parts, intent);
+}
+
+void publication_source::invalidate_pointer_locked() noexcept {
+    if (pointer_tracker_.has_value()) {
+        publish_pointer_intent(pointer_tracker_->invalidate(), 0U);
+    }
+}
+
+bool publication_source::observe_touch_pointer_locked(input::pointer_tracker& tracker,
+    const reading_parts& parts,
+    input::pointer_intent& intent) const noexcept {
     const bool contacts_observed = parts.pointer_contacts.has_value();
     if (!contacts_observed &&
         (!parts.touch.has_value() ||
@@ -261,9 +288,9 @@ bool publication_source::observe_pointer_locked(const reading_parts& parts,
     }
     if (parts.observation_qpc == 0U) {
         if (contacts_observed) {
-            intent = pointer_tracker_->invalidate();
+            intent = tracker.invalidate();
         } else {
-            intent = pointer_tracker_->observe_click(parts.source_timestamp_us, std::nullopt);
+            intent = tracker.observe_click(parts.source_timestamp_us, std::nullopt);
         }
         return false;
     }
@@ -276,13 +303,14 @@ bool publication_source::observe_pointer_locked(const reading_parts& parts,
         click_pressed = parts.touch->click_pressed;
     }
     if (!contacts_observed) {
-        intent = pointer_tracker_->observe_click(parts.source_timestamp_us, click_pressed);
+        intent = tracker.observe_click(parts.source_timestamp_us, click_pressed);
         return intent.observation_accepted;
     }
     auto observation = *parts.pointer_contacts;
+    observation.buttons = discrete_input_tracker_->gesture_modifiers(observation.source_timestamp);
     observation.click_pressed = click_pressed;
     observation.observation_stamp = parts.observation_qpc;
-    intent = pointer_tracker_->observe(observation);
+    intent = tracker.observe(observation);
     return intent.observation_accepted;
 }
 
@@ -310,8 +338,27 @@ void publication_source::commit_system_input(const reading_parts& parts,
     }
 }
 
+void publication_source::publish_deferred_tap(const input::deferred_tap& tap) const noexcept {
+    if (tap.kind == input::pointer_intent_kind::none || tap.observation_stamp == 0U ||
+        system_input_sink_ == nullptr || pointer_generation_ == 0U || system_connection_ == 0U) {
+        return;
+    }
+    const auto gesture =
+        system_gesture({.kind = tap.kind, .binding_id = tap.binding_id}, history_.projection());
+    if (gesture != input::system_binding_kind::none) {
+        system_input_sink_->submit({.kind = system_input::frame_kind::observation,
+            .generation = pointer_generation_,
+            .connection = system_connection_,
+            .observation_qpc = tap.observation_stamp,
+            .tap_token = tap.tap_token,
+            .held = system_input::held_update::unchanged,
+            .gesture = gesture});
+    }
+}
+
 void publication_source::publish_pointer_intent(const input::pointer_intent& intent,
     const std::uint64_t observation_qpc) noexcept {
+    publish_deferred_tap(intent.earlier_tap);
     std::optional<system_input::frame> pending;
     if (discrete_input_tracker_ != nullptr) {
         pending = discrete_input_tracker_->take_pending_observation();

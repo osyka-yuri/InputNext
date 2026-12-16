@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gestures/types.hpp"
 #include "sources.hpp" // IWYU pragma: export
 #include "system_bindings.hpp"
 
@@ -8,8 +9,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace inputnext::input {
 
@@ -62,6 +65,15 @@ struct rule_effect final {
     friend constexpr bool operator==(const rule_effect&, const rule_effect&) noexcept = default;
 };
 
+inline constexpr std::size_t gesture_rule_capacity{64U};
+
+struct gesture_rule final {
+    gesture_selector selector{};
+    rule_effect effect{};
+
+    friend constexpr bool operator==(const gesture_rule&, const gesture_rule&) noexcept = default;
+};
+
 class program_builder;
 
 // A compiled program owns the rule effects and ordered system action catalogue.
@@ -78,20 +90,38 @@ public:
     [[nodiscard]] bool touchpad_scroll_enabled() const noexcept;
     [[nodiscard]] bool tap_drag_enabled() const noexcept;
     [[nodiscard]] bool uses_touchpad_contacts() const noexcept;
+    [[nodiscard]] const gesture_motion_settings& swipes() const noexcept;
     [[nodiscard]] bool needs_gesture_click_observation() const noexcept;
     [[nodiscard]] bool is_identity() const noexcept;
-    [[nodiscard]] bool is_ordinary_identity() const noexcept;
-    [[nodiscard]] const rule_effect& rule_for(source input) const noexcept;
+
+    [[nodiscard]] bool is_ordinary_identity() const noexcept { return ordinary_identity_; }
+
+    [[nodiscard]] const rule_effect& rule_for(source input) const noexcept {
+        const auto index = static_cast<std::size_t>(input);
+        return rules_[index < rules_.size() ? index : 0U];
+    }
+
+    [[nodiscard]] std::span<const gesture_rule> gestures() const noexcept;
+
     [[nodiscard]] std::span<const system_binding> system_bindings() const noexcept;
     [[nodiscard]] std::span<const system_action> system_actions() const noexcept;
     [[nodiscard]] std::optional<std::uint8_t> system_binding_id(source input) const noexcept;
     [[nodiscard]] bool has_system_binding(source input) const noexcept;
 
-    friend constexpr bool operator==(const program&, const program&) noexcept = default;
+    friend bool operator==(const program&, const program&) noexcept = default;
 
 private:
     friend class program_builder;
+
+    // Program copies share the immutable rules. Equality still compares their contents.
+    struct compiled_gestures final {
+        std::shared_ptr<const std::vector<gesture_rule>> rules;
+
+        [[nodiscard]] bool operator==(const compiled_gestures& other) const noexcept;
+    };
+
     std::array<rule_effect, static_cast<std::size_t>(source::count)> rules_{};
+    compiled_gestures gestures_;
     std::array<system_binding, system_binding_capacity> system_bindings_{};
     std::array<system_action, system_action_capacity> system_actions_{};
     std::array<source, physical_source_count> singleton_order_{};
@@ -103,6 +133,7 @@ private:
     bool touchpad_cursor_enabled_{};
     bool touchpad_scroll_enabled_{};
     bool tap_drag_enabled_{};
+    gesture_motion_settings swipes_{};
     bool identity_{true};
     bool ordinary_identity_{true};
 };
@@ -114,13 +145,17 @@ public:
     // Returns false for an invalid source/destination combination or threshold.
     [[nodiscard]] bool set(source input, route output) noexcept;
     [[nodiscard]] bool set(source input, std::span<const route> outputs) noexcept;
+    [[nodiscard]] bool add_gesture(gesture_selector selector,
+        std::span<const route> outputs) noexcept;
     void set_touchpad_cursor_enabled(bool enabled) noexcept;
     void set_touchpad_scroll_enabled(bool enabled) noexcept;
     void set_tap_drag_enabled(bool enabled) noexcept;
+    void set_swipe_settings(gesture_motion_settings settings) noexcept;
     [[nodiscard]] std::optional<program> build() const noexcept;
 
 private:
     program value_;
+    std::vector<gesture_rule> gestures_;
     bool valid_{true};
     [[nodiscard]] bool replace_actions(rule_effect& effect,
         std::span<const route> outputs,
@@ -137,7 +172,7 @@ private:
     static void update_identity_flags(program& result) noexcept;
 };
 
-// Projects one frame using the state already resolved for this program.
+// Projects one physical frame through the compiled program.
 [[nodiscard]] gamepad_state project(const physical_frame& frame, const program& mappings) noexcept;
 
 // Evaluates the physical contribution consumed by any system-input route.

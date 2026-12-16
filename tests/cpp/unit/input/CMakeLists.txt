@@ -1,5 +1,12 @@
 add_executable(inputnext_input_unit_tests
     gamepad_state_tests.cpp
+    gestures/contact_tests.cpp
+    gestures/motion_tests.cpp
+    gestures/path_tests.cpp
+    gestures/program_tests.cpp
+    gestures/rotation_tests.cpp
+    gestures/timing_tests.cpp
+    gestures/tracker_tests.cpp
     pointer_tracker_tests.cpp
     program_tests.cpp
     touch_resolver_tests.cpp

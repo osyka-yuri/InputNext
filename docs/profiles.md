@@ -62,7 +62,11 @@ An emulated gamepad can report a touchpad click as an ordinary button without to
 
 ## Keyboard and mouse input
 
-New input requires the game to be in the foreground and to accept injected keyboard or mouse input alongside gamepad input. InputNext allows one delivery session per desktop in a Windows logon session. Standard and administrator launches require the game and companion to have the same Windows integrity level and the companion to have UIAccess disabled. Mapping a physical control to keyboard or mouse input replaces its gamepad assignment even when delivery is unavailable. [Companion setup](installation.md#optional-per-game-profile)
+New input requires the game to be in the foreground and to accept injected keyboard or mouse input alongside gamepad input. InputNext allows one delivery session per desktop in a Windows logon session. The game and companion must have the same integrity level. On Windows, the companion must also have UIAccess disabled. [Companion setup](installation.md#optional-per-game-profile)
+
+Keyboard and mouse delivery on Wine and Proton is experimental. InputNext ignores Wine's UIAccess flag only when Wine reports it even without a token. Windows privilege isolation and sleep notifications may be unavailable.
+
+Mapping a physical control to keyboard or mouse input replaces its gamepad assignment even when delivery is unavailable.
 
 The companion attempts to release a key or mouse button when its last mapped source releases or disconnects, or when delivery resets after focus loss or game exit. A controller that stops reporting while connected can leave input held until reset. Forcibly terminating the companion can leave input held too. Pressing and releasing the affected key or button on a physical keyboard or mouse usually clears it.
 
@@ -93,8 +97,6 @@ Letters, digits and punctuation use their physical positions on a US keyboard.
 | Navigation | `up`, `down`, `left`, `right`, `home`, `end`, `page_up`, `page_down`, `insert`, `delete` |
 | Numeric keypad | `numpad_0`–`numpad_9`, `numpad_decimal`, `numpad_add`, `numpad_subtract`, `numpad_multiply`, `numpad_divide`, `numpad_enter` |
 
-Key events from the same controller frame are sent individually. Modifier order is unspecified.
-
 ### Mouse button targets
 
 Use `to = { mouse_button = "left" }` to send a mouse-button press and release from a controller control. Accepted names are `left`, `right`, `middle`, `x1` and `x2`.
@@ -117,7 +119,7 @@ A new press requires the pointer over the foreground game's client area. A hold 
 
 Cursor movement and gestures require a supported DualSense over USB. Lift all fingers before resuming after a focus change or controller replacement. [USB device qualification](input-qualification.md#supervised-usb-qualification)
 
-[Mechanical clicks](#touchpad-clicks) keep their own assignments. Swipes and taps skip a key or mouse button that InputNext already holds. Games that poll input state can miss these brief presses.
+[Mechanical clicks](#touchpad-clicks) keep their own assignments. A gesture sends a brief press or wheel step. Games that poll input state can miss these brief presses.
 
 #### Touchpad cursor
 
@@ -132,7 +134,17 @@ One controller supplies the pointer at a time. If a second finger touches the su
 
 #### Touchpad swipes
 
-Map `swipe_left`, `swipe_right`, `swipe_up` or `swipe_down` to a [key](#keyboard-targets), [mouse button](#mouse-button-targets) or [wheel step](#mouse-wheel-targets). Swipe far enough in one direction with one finger, then lift to send the action. Lift all fingers before starting again after multitouch.
+Map a direction to a [key](#keyboard-targets), [mouse button](#mouse-button-targets) or
+[wheel step](#mouse-wheel-targets). Move one finger and lift to send the action once.
+Each direction works independently. Only mapped directions send actions.
+The [example profile](../examples/touchpad-gestures.toml) maps the eight directions to
+number keys, with extra actions on L1 and R1.
+
+| Horizontal component | Upward | Across | Downward |
+| --- | --- | --- | --- |
+| Left | `swipe_up_left` | `swipe_left` | `swipe_down_left` |
+| None | `swipe_up` | | `swipe_down` |
+| Right | `swipe_up_right` | `swipe_right` | `swipe_down_right` |
 
 ```toml
 [input]
@@ -140,18 +152,179 @@ remap = [
     { from = "swipe_left", to = { key = "q" } },
     { from = "swipe_right", to = { key = "e" } },
     { from = "swipe_up", to = { mouse_button = "middle" } },
+    { from = "swipe_up_right", to = { key = "f5" } },
 ]
 ```
 
+InputNext compares the start and end positions. With all eight directions mapped,
+each has a 45° sector. Swipes within 22.5° of an axis use the distance along that
+axis. Diagonals use straight-line distance. For example, moving right by 900 counts
+and up by 440 counts triggers a mapped `swipe_up_right`.
+
+If the diagonal has no active assignment for the starting zone, modifiers, finger
+count and stroke length, the original four-direction rule still applies. A movement
+at least twice as large on one axis as on the other uses that axis. Other unassigned
+diagonals stay silent.
 With cursor control enabled, a stroke can both move the pointer and qualify as a swipe.
+
+#### Zones and modifiers
+
+Use a table in `from` to specialize a gesture. In this example, swiping up normally
+sends F1. Starting on the left half sends F2 instead. Holding the left shoulder button
+at the start selects F3 on either half. A long swipe from the right edge sends F4.
+
+```toml
+[input]
+remap = [
+    { from = "swipe_up", to = { key = "f1" } },
+    { from = { gesture = "swipe_up", zone = "left" }, to = { key = "f2" } },
+    { from = { gesture = "swipe_up", modifiers = ["left_shoulder"] }, to = { key = "f3" } },
+    { from = { gesture = "swipe_left", zone = "edge_right", long = true }, to = { key = "f4" } },
+    { from = { gesture = "tap", zone = [0.25, 0.0, 0.75, 0.25] }, to = { key = "f6" } },
+]
+```
+
+The first touch fixes the zone and the held buttons until all fingers lift. Two fingers
+that land together use their midpoint. If a second finger joins later, the first finger
+sets the zone. Crossing a boundary or releasing a modifier keeps the original selection.
+
+- `zone` accepts `left`, `right`, `top`, `bottom`, `top_left`, `top_right`, `bottom_left`,
+  `bottom_right`, or `center` (the middle half of each dimension). The edge strips
+  `edge_left`, `edge_right`, `edge_top` and `edge_bottom` cover the outer eighth.
+- For a custom rectangle use `[left, top, right, bottom]` from 0 to 1, measured from
+  the top left. Left and top boundaries are included. Right and bottom are excluded.
+  On a 1920 by 1080 surface the last valid point is (1919, 1079). The right half
+  starts at x = 960 and includes the last column.
+- `modifiers` lists distinct physical gamepad buttons in the selected layout. Triggers
+  and touchpad clicks are excluded. The buttons keep their normal assignments, including
+  any remaps. Extra held buttons are allowed. The gesture uses the physical buttons
+  held at the start. A later release does not change the chosen rule.
+- `long = true` requires the long distance. A shorter swipe can still use an ordinary rule.
+
+Only one rule runs. More required buttons take priority, followed by a qualifying long
+swipe, then a more specific zone. Equal choices with different buttons follow profile
+order. A rule with `to = "disabled"` can mask a more general assignment. Duplicate
+selectors and overlapping zones of equal priority where neither contains the other
+invalidate the input section. The short name and its equivalent table count as one selector.
+For instance, `two_finger_tap` is equivalent to `{ gesture = "tap", fingers = 2 }`.
+The runtime shares 64 system assignments across buttons and gestures. The [profile limits](#validation-and-errors) also apply. With a structured
+`from` and one key per rule, a minimal profile fits 42 rules. Eight directions and a tap
+in each of four quadrants use 36. Install matching runtime and delivery binaries.
+Existing bindings retain their wire identifiers. Older delivery versions reject
+a session that advertises an unsupported indexed gesture.
+
+#### Swipe settings
+
+All fields are optional. These values illustrate an exclusive gesture area with a
+half-second time limit. Without `maximum_duration_ms`, strokes have no time limit.
+
+```toml
+[input]
+remap = [
+    { from = { gesture = "swipe_down_right", modifiers = ["left_shoulder"] }, to = { key = "f5" } },
+]
+
+[input.touchpad_cursor]
+enabled = true
+
+[input.touchpad_swipes]
+minimum_distance = 80
+long_distance = 400
+maximum_duration_ms = 500
+exclusive = true
+```
+
+Distances use raw touchpad counts. `minimum_distance` defaults to 80 (40–4096).
+`long_distance` defaults to 400 (41–8192) and must exceed the minimum. The optional
+time limit accepts 1–10000 milliseconds. Use integers for all three settings.
+The minimum and time limit also apply to motion gestures below.
+
+`exclusive` defaults to `false`. When enabled, any active one-finger motion assignment
+at the starting position reserves the entire stroke, even if it finishes too short or
+in an unmapped direction. In this example the cursor works normally until you hold the
+left shoulder button and start a new stroke.
+
+#### Other motion gestures
+
+```toml
+[input]
+remap = [
+    { from = { gesture = "swipe_up", then = "swipe_right" }, to = { key = "f1" } },
+    { from = "circle_cw", to = { key = "f2" } },
+    { from = { gesture = "swipe_down", fingers = 2 }, to = { key = "f3" } },
+    { from = "pinch_out", to = { mouse_wheel = "up" } },
+    { from = "rotate_ccw", to = { key = "f4" } },
+]
+```
+
+- For a right angle, use two perpendicular horizontal or vertical directions joined by
+  `then`. Draw both legs with one finger without lifting. Each leg must meet the minimum.
+  Omit `long`. An active corner mapping takes priority over the diagonal between
+  its endpoints. Disabling the corner in a zone leaves an independently mapped
+  diagonal available there, even when circles are enabled.
+- Trace one circle with one finger for `circle_cw` (clockwise) or `circle_ccw`
+  (counterclockwise). Lift near the starting point. A slightly oval shape and
+  continuing along the curve past the start are fine. The recognizer checks for a
+  return near the start during the first turn and rejects repeated loops, sharp
+  corners and long straight sides.
+- Add `fingers = 2` to a swipe to move both fingers together. Move them apart for
+  `pinch_out` or together for `pinch_in`. The fingers may meet. Avoid crossing
+  them or closing and reopening the grip in the same stroke. Lift both fingers
+  between pinches. Turn both around their midpoint for
+  `rotate_cw` or `rotate_ccw`. Pinch and rotation use two fingers automatically.
+  For a clockwise turn, start with one finger on each side of the center and
+  move the left finger up and the right finger down along opposite arcs. Keep
+  the midpoint roughly in place. Lift both fingers before starting another gesture.
+
+Spacing can vary by the larger of 18% of the initial spacing and one quarter of
+`minimum_distance`. With more observations, a clear turn can also accommodate a
+gradual change of grip of up to 55% of the initial spacing. The extra allowance
+depends on the angle and requires the turn to dominate the change in spacing.
+A separate pinch, a large squeeze followed by a return to the original spacing,
+or repeated changes of grip can disqualify the turn.
+
+With enough intermediate readings, the recognizer can follow the direction past
+180° and through a full turn. Aim for about 30° to one full turn. The recognizer
+rejects a net turn above 450° and observed steps of 135° or more. Two positions
+alone cannot distinguish a 270° turn from a 90° turn in the opposite direction.
+Only motions assigned at the starting point compete for the action.
+
+For a short turn (about 45° to 120°), one finger may briefly slip off the
+touchpad and return near the same edge with a new contact ID. InputNext can
+recover one such interruption if the other finger keeps tracing the turn and
+both fingers are visible again within 200 ms of the last paired reading.
+There must be enough rotation visible with both fingers on the pad. A click,
+a second interruption or an ambiguous return cancels recovery. Only an
+assigned rotation can fire after recovery, once both fingers lift. For the
+most consistent results, start with enough room to keep both fingers on the pad.
+
+Two-finger motion rules reserve the pair instead of scrolling wherever their zone
+and modifiers match. Use a modifier or a separate area to keep scrolling elsewhere.
+For a two-finger swipe, keep the fingers moving together until the first lift.
+If the fingers trade places during a turn, returning to their starting order
+does not turn the motion into a swipe. Lift both fingers to send a single action
+and start over. A second finger cancels any one-finger gesture.
 
 #### Touchpad taps, scrolling and dragging
 
 - **Tap.** Map `tap` or `two_finger_tap` to a key, mouse button or wheel step. Touch briefly and lift. Bring both fingers down together for a two-finger tap.
+- **Long press.** Map `long_press` to send one action on lift after at least 500 ms.
+  Keep the finger within 32 counts of its starting position throughout.
+- **Double tap.** Map `double_tap` to tap twice with one finger. Start the second tap
+  within 80 counts of the first, with both lifts at most 200 ms apart. Only a matching
+  double-tap assignment delays the first tap. An idle timer allows an extra 12 ms
+  for queued readings without extending the 200 ms interval between lifts.
+  A single tap keeps its original timestamp. Physical button changes take effect
+  while it waits. Delivery drops the tap if it reaches 250 ms of age.
+  Choose either `double_tap` or `tap_drag` in a profile.
 - **Scroll.** Set `enabled = true` under `[input.touchpad_scroll]`. With the pointer over the foreground game's client area, move two fingers together vertically or horizontally. Lift both fingers to start a new gesture.
-- **Tap-to-drag.** Set `tap_drag = true` under `[input.touchpad_cursor]` with cursor control enabled and `tap` mapped to the left mouse button. Tap once, quickly touch down near the same spot, then move your finger to drag. Lift to release.
+- **Tap-to-drag.** Set `tap_drag = true` under `[input.touchpad_cursor]` with cursor control enabled and `tap` mapped to the left mouse button. Tap once to send a left click, quickly touch down near the same spot, then move your finger to drag. Drag holds the left mouse button. Lift to release.
 
+Drag starts from the ordinary `tap` mapping. A zone-specific tap or an exclusive
+one-finger motion assignment takes priority over dragging in that area.
 Cursor control and scrolling work independently of tap bindings.
+If a contact cancels a drag and qualifies as a swipe, the drag ends before the swipe
+assignment runs.
 
 ```toml
 [input]
@@ -255,6 +428,6 @@ cmake --build --preset windows-x64 --parallel 16 --target inputnext_profile_vali
 ./build/windows-x64/tools/profile_validator/inputnext_profile_validator.exe ./examples/inputnext.toml
 ```
 
-The validator returns `0` for a valid profile, `1` for a file or configuration error, and `2` for invalid command-line usage. `input_remap=identity` means ordinary buttons and triggers keep their default assignments, so it can appear with a valid cursor or gesture profile. `touchpad_routes=enabled` reports mechanical click assignments. Device support is checked at connection time.
+The validator returns `0` for a valid profile, `1` for a file or configuration error, and `2` for invalid command-line usage. `input_remap=identity` means ordinary buttons and triggers keep their default assignments. `touchpad_routes=enabled` reports mechanical click assignments. Device support is checked at connection time.
 
 Shutdown closes profile contexts before output backends; [output cleanup](gameinput-output.md#ownership) describes the native completion and neutralization limits.

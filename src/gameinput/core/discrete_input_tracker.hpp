@@ -4,6 +4,7 @@
 #include "input/program.hpp"
 #include "input/system_input_events.hpp"
 #include "input/touch_resolver.hpp"
+#include <inputnext/gamepad_state.hpp>
 
 #include <array>
 #include <cstdint>
@@ -32,6 +33,8 @@ public:
     void set_connection(std::uint64_t connection) noexcept;
     [[nodiscard]] std::uint64_t generation() const noexcept;
     [[nodiscard]] bool baseline_established() const noexcept;
+    [[nodiscard]] button_mask gesture_modifiers(std::uint64_t contact_timestamp) const noexcept;
+    void invalidate_gesture_modifiers() noexcept;
     [[nodiscard]] bool begin_generation(system_input_generation_seed seed) noexcept;
     void revoke_generation() noexcept;
     [[nodiscard]] system_input_seed_ticket before_seed() const noexcept;
@@ -54,6 +57,7 @@ private:
     [[nodiscard]] bool
     begin_observation(const reading_parts& parts, bool accept_pad, bool accept_touch) noexcept;
     void establish_baseline(std::uint64_t observation_qpc) noexcept;
+    void update_pad(const gamepad_state& state, std::uint64_t timestamp) noexcept;
     void update_activity(std::uint64_t observation_qpc) noexcept;
     void update_touch(const reading_parts& parts, bool accept_pad, bool accept_touch) noexcept;
     void arm_released_sources() noexcept;
@@ -82,6 +86,7 @@ private:
     std::uint64_t active_{};
     std::optional<system_input::frame> pending_observation_;
     bool pad_known_{};
+    bool gesture_modifiers_valid_{};
     bool baseline_established_{};
     bool touch_group_armed_{};
     bool touch_lost_sent_{};

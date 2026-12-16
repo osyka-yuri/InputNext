@@ -106,13 +106,14 @@ void gameinput_runtime::implementation::service_pointer_source(const std::uint64
         selected = *choice;
         const auto& owner = owners[selected.slot_index];
         if (owner.state != owner_phase::active || owner.retire_requested ||
-            owner.source->pointer_generation() == generation) {
+            !owner.source->needs_pointer_clock(generation)) {
             return;
         }
     }
 
-    const auto cut = native->sample_history_clock();
-    if (!cut.has_value() || cut->timestamp_us == 0U || system_input_sink->grant() != generation) {
+    const auto clock = native->sample_history_clock();
+    if (!clock.has_value() || clock->timestamp_us == 0U ||
+        system_input_sink->grant() != generation) {
         return;
     }
 
@@ -124,11 +125,8 @@ void gameinput_runtime::implementation::service_pointer_source(const std::uint64
         system_input_sink->grant() != generation) {
         return;
     }
-    static_cast<void>(
-        owner.source->begin_pointer_generation(gameinput_detail::pointer_generation_seed{
-            .generation = generation,
-            .cut = cut->timestamp_us,
-        }));
+    static_cast<void>(owner.source->service_pointer_clock(
+        {.generation = generation, .timestamp_us = clock->timestamp_us}));
 }
 
 bool gameinput_runtime::implementation::begin_system_input_generation(

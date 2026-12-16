@@ -1,5 +1,9 @@
 #include "pointer_tracker.hpp"
 
+#include "gestures/motion.hpp"
+#include "gestures/rotation_gap.hpp"
+#include "pointer_intent.hpp"
+#include "program.hpp"
 #include "touch_resolver.hpp"
 
 #include <algorithm>
@@ -9,7 +13,6 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
-#include <span>
 #include <utility>
 
 namespace inputnext::input {
@@ -18,13 +21,9 @@ namespace {
 // Equal raw-count scale matches the spread measured on repeated X and Y calibration passes.
 constexpr double pointer_units_per_sensor_unit{1.0};
 
-// Recorded low-motion contacts ended within 61 counts. A complete prompted swipe
-// displaced 626 counts on its main axis and 136 on the other.
-constexpr double swipe_minimum_distance{80.0};
-constexpr double swipe_axis_dominance{2.0};
-
 // These bounds are in GameInput's microsecond timestamp domain and raw surface counts.
 constexpr std::uint64_t tap_maximum_duration_us{180'000U};
+constexpr std::uint64_t long_press_duration_us{500'000U};
 constexpr double tap_maximum_excursion{32.0};
 constexpr std::uint64_t second_contact_tap_join_us{32'000U};
 constexpr double scroll_lock_distance{40.0};
@@ -33,20 +32,14 @@ constexpr double scroll_counts_per_detent{240.0};
 constexpr std::uint64_t drag_retouch_window_us{300'000U};
 constexpr std::uint64_t drag_threshold_window_us{500'000U};
 constexpr double drag_retouch_radius{80.0};
+constexpr double double_tap_radius{80.0};
 
-[[nodiscard]] std::optional<swipe_direction> classify_swipe(const double delta_x,
-    const double delta_y) noexcept {
-    const auto magnitude_x = std::abs(delta_x);
-    const auto magnitude_y = std::abs(delta_y);
-    if (magnitude_x >= swipe_minimum_distance &&
-        magnitude_x >= swipe_axis_dominance * magnitude_y) {
-        return delta_x < 0.0 ? swipe_direction::left : swipe_direction::right;
-    }
-    if (magnitude_y >= swipe_minimum_distance &&
-        magnitude_y >= swipe_axis_dominance * magnitude_x) {
-        return delta_y < 0.0 ? swipe_direction::up : swipe_direction::down;
-    }
-    return std::nullopt;
+[[nodiscard]] bool observes_click(const pointer_tracking_options& options) noexcept {
+    return options.tap_enabled || options.two_finger_tap_enabled || options.scroll_enabled ||
+           options.drag_enabled ||
+           std::ranges::any_of(options.gestures, [](const gesture_rule& rule) {
+               return rule.effect.system_binding_id && rule.selector.requires_click();
+           });
 }
 
 [[nodiscard]] double distance(const double first_x,
@@ -119,12 +112,15 @@ pointer_tracker::pointer_tracker(const pointer_surface_size surface_size,
     const pointer_tracking_options options) noexcept
     : surface_width_(surface_size.width),
       surface_height_(surface_size.height),
-      options_(options) {
+      options_(options),
+      observes_click_(observes_click(options)),
+      suppress_cursor_(options.swipes.exclusive && options.swipe_directions.any()) {
 }
 
 void pointer_tracker::reset(const std::uint64_t cut) noexcept {
     cut_ = cut;
     last_timestamp_ = cut;
+    pending_tap_ = {};
     clear_contact();
     gesture_neutral_ready_ = false;
     phase_ = phase::awaiting_neutral;
@@ -152,6 +148,7 @@ pointer_intent pointer_tracker::observe(const pointer_contacts_observation& obse
     if (!click_released && gestures_enabled()) {
         cancel_gesture_eligibility(intent);
     }
+    intent.earlier_tap = advance_tap_on_reading(observation.source_timestamp);
 
     if (phase_ == phase::awaiting_neutral) {
         if (observation.contact_count == 0U) {
@@ -214,6 +211,7 @@ bool pointer_tracker::valid(const pointer_contacts_observation& observation) con
 
 pointer_intent pointer_tracker::lose_pointer(const bool accepted) noexcept {
     const bool registered = phase_ != phase::awaiting_neutral;
+    pending_tap_ = {};
     clear_contact();
     gesture_neutral_ready_ = false;
     phase_ = phase::awaiting_neutral;
@@ -230,16 +228,18 @@ void pointer_tracker::clear_contact() noexcept {
     contact_start_timestamp_ = 0U;
     gesture_click_valid_ = false;
     tap_eligible_ = false;
+    hold_eligible_ = false;
     scroll_ = {};
     drag_ = {};
 }
 
 bool pointer_tracker::gestures_enabled() const noexcept {
-    return options_.tap_enabled || options_.two_finger_tap_enabled || options_.scroll_enabled ||
-           options_.drag_enabled;
+    return observes_click_;
 }
 
 void pointer_tracker::cancel_gesture_eligibility(pointer_intent& intent) noexcept {
+    pending_tap_ = {};
+    hold_eligible_ = false;
     gesture_neutral_ready_ = false;
     gesture_click_valid_ = false;
     tap_eligible_ = false;
@@ -259,7 +259,8 @@ pointer_intent pointer_tracker::start_contacts(const pointer_contacts_observatio
     const bool click_released,
     pointer_intent intent) noexcept {
     const bool pair = observation.contact_count == 2U;
-    if (pair && !options_.two_finger_tap_enabled && !options_.scroll_enabled) {
+    select_gestures(observation);
+    if (pair && !accepts_pair()) {
         return lose_pointer(true);
     }
 
@@ -272,8 +273,14 @@ pointer_intent pointer_tracker::start_contacts(const pointer_contacts_observatio
     const auto& first = observation.contacts[0U];
     fingers_[0U] = finger_state{first};
     finger_count_ = observation.contact_count;
+    if (pending_tap_.double_tap != nullptr &&
+        (pair || pending_tap_.double_tap != double_rule_ ||
+            distance(first.x, first.y, pending_tap_.position.x, pending_tap_.position.y) >
+                double_tap_radius)) {
+        intent.earlier_tap = std::exchange(pending_tap_, {}).single;
+    }
     if (drag_.stage == drag_stage::offered) {
-        if (!pair && gesture_click_valid_ &&
+        if (!pair && gesture_click_valid_ && tap_rule_ == nullptr && !suppress_cursor_ &&
             observation.source_timestamp - drag_.token <= drag_retouch_window_us &&
             distance(first.x, first.y, drag_.tap_x, drag_.tap_y) <= drag_retouch_radius) {
             drag_.stage = drag_stage::candidate;
@@ -284,13 +291,16 @@ pointer_intent pointer_tracker::start_contacts(const pointer_contacts_observatio
 
     if (pair) {
         fingers_[1U] = finger_state{observation.contacts[1U]};
-        tap_eligible_ = gesture_click_valid_ && options_.two_finger_tap_enabled;
-        begin_scroll_pair();
+        tap_eligible_ = gesture_click_valid_ && pair_tap_enabled();
+        prepare_pair();
     } else {
         // The first contact can start either kind of tap. Joining a second finger can only
         // narrow eligibility.
-        tap_eligible_ =
-            gesture_click_valid_ && (options_.tap_enabled || options_.two_finger_tap_enabled);
+        tap_eligible_ = gesture_click_valid_ && (single_tap_enabled() || pair_tap_enabled());
+        hold_eligible_ = gesture_click_valid_ && hold_rule_ != nullptr;
+        if (routes_.tracks_path()) {
+            path_.begin({.x = first.x, .y = first.y});
+        }
     }
     return intent;
 }
@@ -316,25 +326,23 @@ pointer_intent pointer_tracker::finish_contact_episode(
         intent.drag = pointer_drag_phase::end;
         intent.tap_token = drag_.token;
     } else if (tap_eligible_ && duration <= tap_maximum_duration_us &&
-               (!single || options_.tap_enabled)) {
-        intent.kind = single ? pointer_intent_kind::tap : pointer_intent_kind::two_finger_tap;
-        if (single) {
-            intent.tap_token = observation.source_timestamp;
-            if (options_.drag_enabled) {
-                offer = {.stage = drag_stage::offered,
-                    .token = intent.tap_token,
-                    .tap_x = first.last_x,
-                    .tap_y = first.last_y};
-            }
+               (!single || single_tap_enabled())) {
+        complete_tap(observation, intent);
+        if (intent.kind == pointer_intent_kind::tap && options_.drag_enabled && !suppress_cursor_) {
+            offer = {.stage = drag_stage::offered,
+                .token = intent.tap_token,
+                .tap_x = first.last_x,
+                .tap_y = first.last_y};
         }
-    } else if (single && options_.swipe_directions.any()) {
-        const auto direction =
-            classify_swipe(first.last_x - first.start_x, first.last_y - first.start_y);
-        if (direction.has_value() &&
-            options_.swipe_directions[static_cast<std::size_t>(*direction)]) {
-            intent.kind = pointer_intent_kind::swipe;
-            intent.swipe = *direction;
+    } else if (single && hold_eligible_ && duration >= long_press_duration_us &&
+               hold_rule_->effect.system_binding_id) {
+        intent.kind = pointer_intent_kind::mapped_gesture;
+        intent.binding_id = *hold_rule_->effect.system_binding_id;
+    } else {
+        if (awaiting_second_tap()) {
+            intent.earlier_tap = std::exchange(pending_tap_, {}).single;
         }
+        complete_motion(duration, intent);
     }
     clear_contact();
     drag_ = offer;
@@ -358,22 +366,29 @@ pointer_intent pointer_tracker::observe_single_contact(
 
     const auto elapsed = observation.source_timestamp - contact_start_timestamp_;
     const bool tap_in_time = tap_eligible_ && elapsed <= tap_maximum_duration_us;
-    const bool defer_cursor_for_tap = options_.tap_enabled && tap_in_time;
+    const bool defer_cursor_for_tap = (single_tap_enabled() && tap_in_time) || hold_eligible_;
+    if (routes_.tracks_path()) {
+        path_.update({.x = contact.x, .y = contact.y});
+    }
     if (drag_.stage == drag_stage::candidate &&
         observation.source_timestamp - drag_.token > drag_threshold_window_us) {
         drag_ = {};
     }
     const bool drag_candidate = drag_.stage == drag_stage::candidate;
-    const auto excursion = tap_in_time || drag_candidate
+    const auto excursion = tap_in_time || drag_candidate || hold_eligible_
                                ? distance(contact.x, contact.y, finger.start_x, finger.start_y)
                                : 0.0;
     tap_eligible_ = tap_in_time && excursion <= tap_maximum_excursion;
+    hold_eligible_ = hold_eligible_ && excursion <= tap_maximum_excursion;
+    if (!tap_eligible_ && awaiting_second_tap()) {
+        intent.earlier_tap = std::exchange(pending_tap_, {}).single;
+    }
 
     const bool start_drag = drag_candidate && excursion > tap_maximum_excursion;
     if (start_drag) {
         drag_.stage = drag_stage::active;
         intent.drag = pointer_drag_phase::begin;
-    } else if (drag_candidate || !options_.cursor_enabled) {
+    } else if (drag_candidate || !options_.cursor_enabled || suppress_cursor_) {
         return intent;
     }
     if (drag_.stage == drag_stage::active) {
@@ -405,7 +420,7 @@ pointer_intent pointer_tracker::observe_single_contact(
 
 pointer_intent pointer_tracker::join_second_contact(const pointer_contacts_observation& observation,
     pointer_intent intent) noexcept {
-    if (!options_.two_finger_tap_enabled && !options_.scroll_enabled) {
+    if (!accepts_pair()) {
         return lose_pointer(true);
     }
 
@@ -420,56 +435,114 @@ pointer_intent pointer_tracker::join_second_contact(const pointer_contacts_obser
     first.last_y = continuing.y;
     fingers_[1U] = finger_state{observation.contacts[1U - first_index]};
     finger_count_ = 2U;
+    if (awaiting_second_tap()) {
+        intent.earlier_tap = std::exchange(pending_tap_, {}).single;
+    }
     const auto join_delay = observation.source_timestamp - contact_start_timestamp_;
     tap_eligible_ =
-        tap_eligible_ && options_.two_finger_tap_enabled &&
-        join_delay <= second_contact_tap_join_us &&
+        tap_eligible_ && pair_tap_enabled() && join_delay <= second_contact_tap_join_us &&
         distance(first.start_x, first.start_y, first.last_x, first.last_y) <= tap_maximum_excursion;
     cancel_drag(intent);
-    begin_scroll_pair();
+    prepare_pair();
     last_observation_stamp_ = observation.observation_stamp;
     return intent;
+}
+
+void pointer_tracker::update_finger(finger_state& finger, const touch_contact& contact) noexcept {
+    finger.last_x = contact.x;
+    finger.last_y = contact.y;
+    tap_eligible_ =
+        tap_eligible_ && distance(finger.start_x, finger.start_y, finger.last_x, finger.last_y) <=
+                             tap_maximum_excursion;
+}
+
+bool pointer_tracker::can_recover_rotation() const noexcept {
+    const auto options = routes_.pair_options();
+    return gesture_click_valid_ && (options.rotate_cw || options.rotate_ccw) &&
+           !pair_motion_.rejoined() &&
+           last_timestamp_ - last_pair_timestamp_ <= rotation_gap::maximum_duration_us;
+}
+
+bool pointer_tracker::observe_remaining(const touch_contact& contact) noexcept {
+    const std::size_t index = contact.id == fingers_[0U].id ? 0U : 1U;
+    auto& anchor = fingers_[index];
+    auto& missing = fingers_[1U - index];
+    if (anchor.id != contact.id || anchor.lifted) {
+        return false;
+    }
+
+    // A staggered lift may still complete the original gesture. Keep its
+    // paired geometry frozen until a replacement has actually been verified.
+    if (can_recover_rotation()) {
+        if (!missing.lifted) {
+            rotation_gap_.begin(anchor.position(), missing.position());
+        }
+        rotation_gap_.observe({.x = contact.x, .y = contact.y});
+    }
+    missing.lifted = true;
+    scroll_.eligible = false;
+    update_finger(anchor, contact);
+    return true;
+}
+
+bool pointer_tracker::restore_rotation(const pointer_contacts_observation& observation) noexcept {
+    if (!can_recover_rotation()) {
+        return false;
+    }
+    const std::size_t index = fingers_[0U].lifted ? 1U : 0U;
+    const auto& anchor = fingers_[index];
+    auto& missing = fingers_[1U - index];
+    const std::size_t slot = observation.contacts[0U].id == anchor.id ? 0U : 1U;
+    const auto& continuing = observation.contacts[slot];
+    const auto& replacement = observation.contacts[1U - slot];
+    if (continuing.id != anchor.id || replacement.id == missing.id ||
+        !rotation_gap_.matches({.x = continuing.x, .y = continuing.y},
+            {.x = replacement.x, .y = replacement.y},
+            {.x = observation.surface_width, .y = observation.surface_height})) {
+        return false;
+    }
+    missing.id = replacement.id;
+    missing.lifted = false;
+    tap_eligible_ = false;
+    return true;
 }
 
 pointer_intent pointer_tracker::observe_pair_contact(
     const pointer_contacts_observation& observation,
     pointer_intent intent) noexcept {
-    const auto contacts = std::span{observation.contacts}.first(observation.contact_count);
-    std::size_t matched{};
-    for (auto& finger : fingers_) {
-        const auto contact = std::ranges::find(contacts, finger.id, &touch_contact::id);
-        if (contact == contacts.end()) {
-            finger.lifted = true;
-            continue;
-        }
-        if (finger.lifted) {
-            return lose_pointer(true);
-        }
-
-        ++matched;
-        finger.last_x = contact->x;
-        finger.last_y = contact->y;
-        tap_eligible_ = tap_eligible_ &&
-                        distance(finger.start_x, finger.start_y, finger.last_x, finger.last_y) <=
-                            tap_maximum_excursion;
+    if (observation.contact_count == 1U) {
+        return observe_remaining(observation.contacts[0U]) ? intent : lose_pointer(true);
     }
-    if (matched != contacts.size()) {
+
+    const bool rejoining = fingers_[0U].lifted || fingers_[1U].lifted;
+    if (rejoining && !restore_rotation(observation)) {
         return lose_pointer(true);
     }
-    if (matched == 1U) {
-        // Keep the episode for a staggered tap, and stop scrolling at the first lift.
-        scroll_.eligible = false;
-        return intent;
-    }
 
+    // Preserve logical order across native slot swaps and a verified return.
+    const std::size_t first = observation.contacts[0U].id == fingers_[0U].id ? 0U : 1U;
+    const auto& first_contact = observation.contacts[first];
+    const auto& second_contact = observation.contacts[1U - first];
+    if (first_contact.id != fingers_[0U].id || second_contact.id != fingers_[1U].id) {
+        return lose_pointer(true);
+    }
+    update_finger(fingers_[0U], first_contact);
+    update_finger(fingers_[1U], second_contact);
     if (scroll_.eligible) {
         update_scroll(observation.observation_stamp, intent);
+    } else if (gesture_click_valid_ && routes_.pair_motion()) {
+        using sample = gesture_pair_motion::sample;
+        pair_motion_.update(fingers_[0U].position(),
+            fingers_[1U].position(),
+            rejoining ? sample::rejoined : sample::continuous);
+        last_pair_timestamp_ = observation.source_timestamp;
     }
     return intent;
 }
 
 void pointer_tracker::begin_scroll_pair() noexcept {
-    scroll_ = {.eligible = options_.scroll_enabled && gesture_click_valid_};
+    scroll_ = {
+        .eligible = options_.scroll_enabled && !routes_.pair_motion() && gesture_click_valid_};
     reanchor_scroll_pair();
 }
 

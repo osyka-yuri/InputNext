@@ -78,7 +78,7 @@ touch_reading(bool pressed, float coordinate_x = 20.0F, std::uint64_t contact_id
 
 class publication_fixture final {
 public:
-    publication_fixture(input::program mappings, native_input_profile profile)
+    publication_fixture(const input::program& mappings, native_input_profile profile)
         : registry(make_runtime()) {
         auto candidate =
             std::make_unique<publication_source>(publication_epoch_seed{}, mappings, profile);

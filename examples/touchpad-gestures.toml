@@ -1,0 +1,27 @@
+# Copy this file as inputnext.toml next to the game executable, then restart the game.
+# This example requires a supported DualSense over USB. Adjust the keys for your game.
+
+[input]
+layout = "playstation"
+remap = [
+    # Eight directions, numbered clockwise from the top. Lift to send one key press.
+    { from = "swipe_up",         to = { key = "1" } },
+    { from = "swipe_up_right",   to = { key = "2" } },
+    { from = "swipe_right",      to = { key = "3" } },
+    { from = "swipe_down_right", to = { key = "4" } },
+    { from = "swipe_down",       to = { key = "5" } },
+    { from = "swipe_down_left",  to = { key = "6" } },
+    { from = "swipe_left",       to = { key = "7" } },
+    { from = "swipe_up_left",    to = { key = "8" } },
+
+    # Start on either half with L1 held to override the ordinary upward swipe.
+    { from = { gesture = "swipe_up", modifiers = ["l1"], zone = "left" }, to = { key = "9" } },
+    { from = { gesture = "swipe_up", modifiers = ["l1"], zone = "right" }, to = { key = "0" } },
+
+    # Two-finger motion scrolls normally. Hold R1 first to use pinch instead.
+    { from = { gesture = "pinch_out", modifiers = ["r1"] }, to = { mouse_wheel = "up" } },
+    { from = { gesture = "pinch_in", modifiers = ["r1"] }, to = { mouse_wheel = "down" } },
+]
+
+[input.touchpad_scroll]
+enabled = true

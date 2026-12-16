@@ -67,7 +67,7 @@ gameinput_runtime::implementation::implementation(device_registry& device_regist
     system_input::input_sink* system_input_port)
     : registry(device_registry),
       options(std::move(runtime_options)),
-      input_program(mappings),
+      input_program(std::move(mappings)),
       system_input_sink(system_input_port),
       native(std::move(native_port)),
       metadata(std::move(metadata_port)),
@@ -703,7 +703,7 @@ std::unique_ptr<gameinput_runtime> gameinput_detail::runtime_factory::create(
         std::move(options),
         std::move(native),
         std::move(metadata),
-        mappings,
+        std::move(mappings),
         system_input);
     return std::unique_ptr<gameinput_runtime>{new gameinput_runtime{std::move(implementation)}};
 }

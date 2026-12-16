@@ -3,7 +3,9 @@ include("${PROJECT_SOURCE_DIR}/cmake/Toml.cmake")
 add_library(inputnext_profiles STATIC
     detail/profile_stream.cpp
     detail/trigger_parser.cpp
+    detail/gesture_parser.cpp
     detail/input_parser.cpp
+    detail/remap_parser.cpp
     detail/directinput_parser.cpp
     loader.cpp
     parser.cpp

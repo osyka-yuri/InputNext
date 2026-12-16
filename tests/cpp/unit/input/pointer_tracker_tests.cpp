@@ -1,3 +1,4 @@
+#include "input/pointer_intent.hpp"
 #include "input/pointer_tracker.hpp"
 #include "input/touch_resolver.hpp"
 
@@ -71,7 +72,9 @@ namespace {
 }
 
 [[nodiscard]] pointer_tracking_options all_swipes(bool cursor_enabled = false) {
-    pointer_tracking_options options{.cursor_enabled = cursor_enabled, .swipe_directions = {}};
+    pointer_tracking_options options{.cursor_enabled = cursor_enabled,
+        .swipe_directions = {},
+        .gestures = {}};
     options.swipe_directions.set();
     return options;
 }
@@ -217,7 +220,9 @@ TEST_CASE("input.swipes_classify_four_directions_at_lift_with_or_without_cursor"
 
 TEST_CASE("input.swipes_ignore_short_diagonal_reversed_and_unbound_strokes",
     "[unit][input][pointer][swipe]") {
-    pointer_tracking_options options{.cursor_enabled = false, .swipe_directions = {}};
+    pointer_tracking_options options{.cursor_enabled = false,
+        .swipe_directions = {},
+        .gestures = {}};
     options.swipe_directions.set(static_cast<std::size_t>(swipe_direction::right));
     pointer_tracker tracker{{.width = 1920U, .height = 1080U}, options};
     tracker.reset(10U);
@@ -276,7 +281,8 @@ TEST_CASE("input.pointer_tap_suppresses_jitter_and_never_restores_eligibility",
     "[unit][input][pointer][gesture]") {
     const pointer_tracking_options options{.cursor_enabled = true,
         .swipe_directions = {},
-        .tap_enabled = true};
+        .tap_enabled = true,
+        .gestures = {}};
     pointer_tracker tracker{{.width = 1920U, .height = 1080U}, options};
     tracker.reset(100U);
     REQUIRE(tracker.observe(gesture_empty(101U)).kind == pointer_intent_kind::ready);
@@ -322,7 +328,8 @@ TEST_CASE("input.pointer_taps_expire_after_the_measured_contact_window",
     "[unit][input][pointer][gesture]") {
     const pointer_tracking_options options{.cursor_enabled = true,
         .swipe_directions = {},
-        .tap_enabled = true};
+        .tap_enabled = true,
+        .gestures = {}};
     pointer_tracker tracker{{.width = 1920U, .height = 1080U}, options};
     tracker.reset(100U);
     REQUIRE(tracker.observe(gesture_empty(101U)).kind == pointer_intent_kind::ready);
@@ -337,7 +344,8 @@ TEST_CASE("input.pointer_two_finger_tap_tracks_ids_and_staggered_lifts",
     "[unit][input][pointer][gesture]") {
     const pointer_tracking_options options{.cursor_enabled = true,
         .swipe_directions = {},
-        .two_finger_tap_enabled = true};
+        .two_finger_tap_enabled = true,
+        .gestures = {}};
     pointer_tracker tracker{{.width = 1920U, .height = 1080U}, options};
     tracker.reset(100U);
     REQUIRE(tracker.observe(gesture_empty(101U)).kind == pointer_intent_kind::ready);
@@ -359,7 +367,8 @@ TEST_CASE("input.pointer_second_finger_does_not_restore_an_ineligible_tap",
     "[unit][input][pointer][gesture]") {
     const pointer_tracking_options options{.cursor_enabled = true,
         .swipe_directions = {},
-        .two_finger_tap_enabled = true};
+        .two_finger_tap_enabled = true,
+        .gestures = {}};
     pointer_tracker tracker{{.width = 1920U, .height = 1080U}, options};
     tracker.reset(100U);
     REQUIRE(tracker.observe(gesture_empty(101U)).kind == pointer_intent_kind::ready);
@@ -382,7 +391,8 @@ TEST_CASE("input.pointer_two_finger_scroll_locks_axis_and_quantizes_centroid_mot
     "[unit][input][pointer][gesture]") {
     const pointer_tracking_options options{.cursor_enabled = true,
         .swipe_directions = {},
-        .scroll_enabled = true};
+        .scroll_enabled = true,
+        .gestures = {}};
     pointer_tracker tracker{{.width = 1920U, .height = 1080U}, options};
     tracker.reset(100U);
     REQUIRE(tracker.observe(gesture_empty(101U)).kind == pointer_intent_kind::ready);
@@ -436,7 +446,8 @@ TEST_CASE("input.pointer_late_second_contact_can_scroll_without_reopening_tap",
     const pointer_tracking_options options{.cursor_enabled = true,
         .swipe_directions = {},
         .two_finger_tap_enabled = true,
-        .scroll_enabled = true};
+        .scroll_enabled = true,
+        .gestures = {}};
     pointer_tracker tracker{{.width = 1920U, .height = 1080U}, options};
     tracker.reset(100U);
     REQUIRE(tracker.observe(gesture_empty(101U)).kind == pointer_intent_kind::ready);
@@ -464,7 +475,8 @@ TEST_CASE("input.pointer_scroll_uses_pair_positions_after_the_second_contact_joi
     "[unit][input][pointer][gesture]") {
     const pointer_tracking_options options{.cursor_enabled = true,
         .swipe_directions = {},
-        .scroll_enabled = true};
+        .scroll_enabled = true,
+        .gestures = {}};
     pointer_tracker tracker{{.width = 1920U, .height = 1080U}, options};
     tracker.reset(100U);
     REQUIRE(tracker.observe(gesture_empty(101U)).kind == pointer_intent_kind::ready);
@@ -494,7 +506,8 @@ TEST_CASE("input.pointer_opposing_finger_motion_cancels_scroll_candidate",
     "[unit][input][pointer][gesture]") {
     const pointer_tracking_options options{.cursor_enabled = true,
         .swipe_directions = {},
-        .scroll_enabled = true};
+        .scroll_enabled = true,
+        .gestures = {}};
     pointer_tracker tracker{{.width = 1920U, .height = 1080U}, options};
     tracker.reset(100U);
     REQUIRE(tracker.observe(gesture_empty(101U)).kind == pointer_intent_kind::ready);
@@ -519,7 +532,8 @@ TEST_CASE("input.pointer_opposing_motion_after_scroll_lock_cancels_accumulated_d
     "[unit][input][pointer][gesture]") {
     const pointer_tracking_options options{.cursor_enabled = false,
         .swipe_directions = {},
-        .scroll_enabled = true};
+        .scroll_enabled = true,
+        .gestures = {}};
     pointer_tracker tracker{{.width = 1920U, .height = 1080U}, options};
     tracker.reset(100U);
     REQUIRE(tracker.observe(gesture_empty(101U)).kind == pointer_intent_kind::ready);
@@ -564,7 +578,8 @@ TEST_CASE("input.pointer_scroll_credits_net_pair_motion_with_a_fresh_anchor",
     "[unit][input][pointer][gesture]") {
     const pointer_tracking_options options{.cursor_enabled = false,
         .swipe_directions = {},
-        .scroll_enabled = true};
+        .scroll_enabled = true,
+        .gestures = {}};
     pointer_tracker tracker{{.width = 1920U, .height = 1080U}, options};
     tracker.reset(100U);
     REQUIRE(tracker.observe(gesture_empty(101U)).kind == pointer_intent_kind::ready);
@@ -597,7 +612,8 @@ TEST_CASE("input.pointer_tap_to_drag_orders_begin_tagged_motion_and_end",
     const pointer_tracking_options options{.cursor_enabled = true,
         .swipe_directions = {},
         .tap_enabled = true,
-        .drag_enabled = true};
+        .drag_enabled = true,
+        .gestures = {}};
     pointer_tracker tracker{{.width = 1920U, .height = 1080U}, options};
     tracker.reset(100U);
     REQUIRE(tracker.observe(gesture_empty(101U)).kind == pointer_intent_kind::ready);
@@ -633,7 +649,8 @@ TEST_CASE("input.pointer_click_cancels_drag_and_pointer_loss_uses_loss_only",
     const pointer_tracking_options options{.cursor_enabled = true,
         .swipe_directions = {},
         .tap_enabled = true,
-        .drag_enabled = true};
+        .drag_enabled = true,
+        .gestures = {}};
     pointer_tracker tracker{{.width = 1920U, .height = 1080U}, options};
     tracker.reset(100U);
     REQUIRE(tracker.observe(gesture_empty(101U)).kind == pointer_intent_kind::ready);
@@ -664,7 +681,8 @@ TEST_CASE("input.pointer_distant_retouch_does_not_cancel_the_completed_tap",
     const pointer_tracking_options options{.cursor_enabled = true,
         .swipe_directions = {},
         .tap_enabled = true,
-        .drag_enabled = true};
+        .drag_enabled = true,
+        .gestures = {}};
     pointer_tracker tracker{{.width = 1920U, .height = 1080U}, options};
     tracker.reset(100U);
     REQUIRE(tracker.observe(gesture_empty(101U)).kind == pointer_intent_kind::ready);

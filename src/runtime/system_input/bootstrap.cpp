@@ -1,4 +1,5 @@
 #include "pipe_io.hpp"
+#include "pipe_name.hpp"
 #include "transport.hpp"
 #include "wire.hpp"
 
@@ -6,7 +7,6 @@
 #include <bcrypt.h>
 #include <sddl.h>
 
-#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -14,7 +14,6 @@
 #include <limits>
 #include <span>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -156,32 +155,6 @@ random_bytes(std::uint8_t* output, const std::size_t length, DWORD& error) noexc
     return true;
 }
 
-[[nodiscard]] std::wstring hex_lower(const std::uint8_t* bytes, const std::size_t length) {
-    constexpr std::array<wchar_t, 16U> digits{L'0',
-        L'1',
-        L'2',
-        L'3',
-        L'4',
-        L'5',
-        L'6',
-        L'7',
-        L'8',
-        L'9',
-        L'a',
-        L'b',
-        L'c',
-        L'd',
-        L'e',
-        L'f'};
-    std::wstring result;
-    result.reserve(length * 2U);
-    for (std::size_t index{}; index < length; ++index) {
-        result.push_back(digits[static_cast<std::size_t>(bytes[index] >> 4U)]);
-        result.push_back(digits[static_cast<std::size_t>(bytes[index] & 0x0fU)]);
-    }
-    return result;
-}
-
 [[nodiscard]] std::wstring quote_argument(const std::wstring& argument) {
     std::wstring result;
     result.reserve(argument.size() + 2U);
@@ -205,11 +178,6 @@ random_bytes(std::uint8_t* output, const std::size_t length, DWORD& error) noexc
     result.append(slashes * 2U, L'\\');
     result.push_back(L'"');
     return result;
-}
-
-[[nodiscard]] std::wstring pipe_name(const std::array<std::uint8_t, 16U>& random) {
-    constexpr std::wstring_view root{L"\\\\.\\pipe\\InputNext.Delivery."};
-    return std::wstring{root} + hex_lower(random.data(), random.size());
 }
 
 [[nodiscard]] bool create_pipe(const std::wstring& name, HANDLE& pipe, DWORD& error) noexcept {
@@ -367,7 +335,7 @@ bool transport::launch_and_connect(const std::filesystem::path& executable,
             hello.type != wire::kind::hello) {
             return false;
         }
-        std::array<std::uint8_t, 16U> pipe_random{};
+        pipe_id pipe_random{};
         DWORD error{};
         if (!random_bytes(pipe_random.data(), pipe_random.size(), error)) {
             failure.native_error = error_or_invalid(error);
@@ -391,7 +359,7 @@ bool transport::launch_and_connect(const std::filesystem::path& executable,
         command.push_back(L' ');
         command += quote_argument(name);
         command.push_back(L' ');
-        command += quote_argument(hex_lower(hello.nonce.data(), hello.nonce.size()));
+        command += quote_argument(hex_lower(hello.nonce));
         command.push_back(L' ');
         command += quote_argument(std::to_wstring(parent_pid));
         command.push_back(L' ');

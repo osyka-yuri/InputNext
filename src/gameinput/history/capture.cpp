@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <limits>
 #include <mutex>
+#include <utility>
 
 namespace inputnext::gameinput_detail {
 namespace {
@@ -30,9 +31,8 @@ merge_guide(gamepad_state pad, bool guide_known, bool guide_pressed) noexcept {
 
 } // namespace
 
-history_capture::history_capture(const input::program& mappings,
-    native_input_profile profile) noexcept
-    : mappings_(mappings),
+history_capture::history_capture(input::program mappings, native_input_profile profile) noexcept
+    : mappings_(std::move(mappings)),
       input_profile_(profile) {
     if (!mappings_.has_touch_routes()) {
         input_profile_ = {};

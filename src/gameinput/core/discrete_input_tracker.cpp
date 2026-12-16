@@ -74,6 +74,24 @@ bool discrete_input_tracker::baseline_established() const noexcept {
     return baseline_established_ && generation_ != blocked_generation_;
 }
 
+button_mask discrete_input_tracker::gesture_modifiers(
+    const std::uint64_t contact_timestamp) const noexcept {
+    // Later touch-only readings inherit the latest accepted pad state for this generation.
+    return gesture_modifiers_valid_ && last_pad_timestamp_ <= contact_timestamp ? pad_.buttons : 0U;
+}
+
+void discrete_input_tracker::invalidate_gesture_modifiers() noexcept {
+    gesture_modifiers_valid_ = false;
+}
+
+void discrete_input_tracker::update_pad(const gamepad_state& state,
+    const std::uint64_t timestamp) noexcept {
+    pad_ = state;
+    pad_known_ = true;
+    last_pad_timestamp_ = timestamp;
+    gesture_modifiers_valid_ = true;
+}
+
 bool discrete_input_tracker::begin_generation(const system_input_generation_seed seed) noexcept {
     if (seed.generation == 0U || seed.generation == generation_ ||
         seed.generation == blocked_generation_) {
@@ -128,9 +146,7 @@ void discrete_input_tracker::seed(const system_input_seed_ticket ticket,
         if (!advance_sequence()) {
             return;
         }
-        pad_ = *parts.pad;
-        pad_known_ = true;
-        last_pad_timestamp_ = parts.source_timestamp_us;
+        update_pad(*parts.pad, parts.source_timestamp_us);
         if (has_touch_system_routes()) {
             update_touch(parts, true, accept_touch);
         }
@@ -148,9 +164,7 @@ void discrete_input_tracker::seed(const system_input_seed_ticket ticket,
         return;
     }
 
-    pad_ = *parts.pad;
-    pad_known_ = true;
-    last_pad_timestamp_ = parts.source_timestamp_us;
+    update_pad(*parts.pad, parts.source_timestamp_us);
     if (has_touch_system_routes()) {
         update_touch(parts, true, accept_touch);
     }
@@ -168,9 +182,7 @@ void discrete_input_tracker::observe(const reading_parts& parts,
         if (!parts.pad.has_value() || !is_valid_gamepad_state(*parts.pad)) {
             return;
         }
-        pad_ = *parts.pad;
-        pad_known_ = true;
-        last_pad_timestamp_ = parts.source_timestamp_us;
+        update_pad(*parts.pad, parts.source_timestamp_us);
     }
     if (has_touch_system_routes() && (accept_touch || accept_pad)) {
         update_touch(parts, accept_pad, accept_touch);
@@ -377,6 +389,7 @@ void discrete_input_tracker::reset_local() noexcept {
     active_ = 0U;
     pending_observation_.reset();
     pad_known_ = false;
+    gesture_modifiers_valid_ = false;
     baseline_established_ = false;
     touch_group_armed_ = false;
     touch_lost_sent_ = false;

@@ -18,6 +18,17 @@
 
 namespace inputnext::gameinput_test_support {
 
+[[nodiscard]] inline input::touch_observation
+observed_click(const bool pressed, const std::uint64_t timestamp, const bool same_reading) {
+    return input::touch_observation{
+        .click_status = input::observation_status::observed,
+        .click_pressed = pressed,
+        .contacts_status = input::observation_status::unsupported,
+        .same_reading = same_reading,
+        .source_timestamp = timestamp,
+    };
+}
+
 [[nodiscard]] inline gameinput_detail::reading_parts touch_pad_read(bool clicked,
     std::uint64_t timestamp,
     std::uint64_t qpc,
@@ -26,14 +37,7 @@ namespace inputnext::gameinput_test_support {
         .pad = gamepad_state{},
         .source_timestamp_us = timestamp,
         .observation_qpc = qpc,
-        .touch =
-            input::touch_observation{
-                .click_status = input::observation_status::observed,
-                .click_pressed = clicked,
-                .contacts_status = input::observation_status::unsupported,
-                .same_reading = same_reading,
-                .source_timestamp = timestamp,
-            },
+        .touch = observed_click(clicked, timestamp, same_reading),
     };
 }
 

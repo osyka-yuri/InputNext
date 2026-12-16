@@ -4,6 +4,7 @@
 #include "gameinput/history/capture.hpp"
 #include "gameinput/input_profile.hpp"
 #include "gameinput/reading_parts.hpp"
+#include "input/pointer_intent.hpp"
 #include "input/pointer_tracker.hpp"
 #include "input/program.hpp"
 #include "input/system_input_events.hpp"
@@ -95,6 +96,8 @@ publication_source::publication_source(publication_epoch_seed seed,
                 system_routes.system_binding_id(input::source::two_finger_tap).has_value(),
             .scroll_enabled = mappings.touchpad_scroll_enabled(),
             .drag_enabled = mappings.tap_drag_enabled(),
+            .swipes = system_routes.swipes(),
+            .gestures = system_routes.gestures(),
         };
         for (std::size_t index = 0U; index < swipe_sources.size(); ++index) {
             options.swipe_directions[index] =
@@ -131,6 +134,9 @@ publication_outcome publication_source::on_callback(const reading_parts& parts,
     std::scoped_lock lock{mutex_};
     accepted_capture capture{};
     const auto outcome = apply_locked(parts, {}, false, {}, capture);
+    if (discrete_input_tracker_ && parts.pad && !capture.pad) {
+        discrete_input_tracker_->invalidate_gesture_modifiers();
+    }
     input::pointer_intent intent{};
     bool pointer_observed{};
     if (accept_pointer && outcome != publication_outcome::closed &&
@@ -213,9 +219,10 @@ void publication_source::set_callback_coverage(bool active) {
     }
     callbacks_suspended_ = !active;
     if (!active) {
-        if (pointer_tracker_.has_value()) {
-            publish_pointer_intent(pointer_tracker_->invalidate(), 0U);
+        if (discrete_input_tracker_) {
+            discrete_input_tracker_->invalidate_gesture_modifiers();
         }
+        invalidate_pointer_locked();
         if (!invalidate_touch_locked(input_fallback_reason::epoch_changed, false)) {
             return;
         }
@@ -427,9 +434,7 @@ void publication_source::close() {
 }
 
 void publication_source::close_locked() {
-    if (pointer_tracker_.has_value()) {
-        publish_pointer_intent(pointer_tracker_->invalidate(), 0U);
-    }
+    invalidate_pointer_locked();
     pointer_generation_ = 0U;
     if (discrete_input_tracker_ != nullptr) {
         discrete_input_tracker_->close();

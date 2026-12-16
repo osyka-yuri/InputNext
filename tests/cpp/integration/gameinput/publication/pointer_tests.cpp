@@ -1,9 +1,9 @@
+#include "pointer_test_support.hpp"
 #include "source_test_support.hpp"
 
 #include "gameinput/core/discrete_input_tracker.hpp"
 #include "gameinput/core/publication_source.hpp"
 #include "gameinput/input_profile.hpp"
-#include "gameinput/reading_parts.hpp"
 #include "input/pointer_tracker.hpp"
 #include "input/program.hpp"
 #include "input/system_bindings.hpp"
@@ -31,47 +31,6 @@ using namespace inputnext::gameinput_test_support;
     return builder.build().value_or(input::program::identity());
 }
 
-[[nodiscard]] native_input_profile pointer_profile() {
-    return native_input_profile{
-        .history = input_history_path::composite,
-        .reason = input_fallback_reason::none,
-        .callback_coherent = true,
-        .coordinates = touch_coordinate_source::surface,
-        .surface_width = 1920U,
-        .surface_height = 1080U,
-        .transport = physical_transport::usb,
-    };
-}
-
-[[nodiscard]] input::pointer_contacts_observation empty_contacts(std::uint64_t timestamp) {
-    return input::pointer_contacts_observation{
-        .status = input::observation_status::observed,
-        .complete = true,
-        .surface_width = 1920.0,
-        .surface_height = 1080.0,
-        .source_timestamp = timestamp,
-    };
-}
-
-[[nodiscard]] input::pointer_contacts_observation one_contact(std::uint64_t timestamp,
-    input::touch_contact contact) {
-    auto result = empty_contacts(timestamp);
-    result.contacts[0U] = contact;
-    result.contact_count = 1U;
-    return result;
-}
-
-[[nodiscard]] reading_parts pointer_read(std::uint64_t qpc,
-    input::pointer_contacts_observation contacts,
-    std::optional<gamepad_state> pad = std::nullopt) {
-    return reading_parts{
-        .pad = pad,
-        .source_timestamp_us = contacts.source_timestamp,
-        .observation_qpc = qpc,
-        .pointer_contacts = contacts,
-    };
-}
-
 } // namespace
 
 TEST_CASE(
@@ -87,8 +46,8 @@ TEST_CASE(
     CHECK(fixture.source->has_pointer_tracker());
     REQUIRE(fixture.source->begin_system_input_generation(
         system_input_generation_seed{.generation = sink.generation, .cut = 100U}));
-    REQUIRE(fixture.source->begin_pointer_generation(
-        pointer_generation_seed{.generation = sink.generation, .cut = 100U}));
+    REQUIRE(fixture.source->service_pointer_clock(
+        pointer_clock_sample{.generation = sink.generation, .timestamp_us = 100U}));
 
     const auto baseline = pointer_read(1'010U,
         empty_contacts(101U),
@@ -104,12 +63,12 @@ TEST_CASE(
     CHECK(ordinary->sample.state.buttons == static_cast<button_mask>(gamepad_button::south));
 
     // Fresh touch-only samples are valid even when they just establish the motion origin.
-    CHECK(fixture.source->on_callback(pointer_read(1'020U,
-              one_contact(102U, {.id = 9U, .x = 300.0, .y = 200.0, .active = true}))) ==
+    CHECK(fixture.source->on_callback(
+              pointer_read(1'020U, one_contact(102U, {.id = 9U, .x = 300.0, .y = 200.0}))) ==
           publication_outcome::partial_only);
     CHECK(sink.frame_count == 2U);
-    CHECK(fixture.source->on_callback(pointer_read(1'030U,
-              one_contact(103U, {.id = 9U, .x = 307.0, .y = 197.0, .active = true}))) ==
+    CHECK(fixture.source->on_callback(
+              pointer_read(1'030U, one_contact(103U, {.id = 9U, .x = 307.0, .y = 197.0}))) ==
           publication_outcome::partial_only);
     REQUIRE(sink.frame_count == 3U);
     CHECK(sink.frames[2U].kind == system_input::frame_kind::move);
@@ -120,8 +79,8 @@ TEST_CASE(
     REQUIRE(after_motion.has_value());
     CHECK(after_motion->sample.revision == ordinary->sample.revision);
 
-    CHECK(fixture.source->on_callback(pointer_read(1'031U,
-              one_contact(103U, {.id = 9U, .x = 990.0, .y = 197.0, .active = true}))) ==
+    CHECK(fixture.source->on_callback(
+              pointer_read(1'031U, one_contact(103U, {.id = 9U, .x = 990.0, .y = 197.0}))) ==
           publication_outcome::invalid);
     CHECK(sink.frame_count == 3U);
 
@@ -141,8 +100,8 @@ TEST_CASE(
     CHECK(sink.frame_count == 4U);
 
     fixture.source->set_callback_coverage(true);
-    CHECK(fixture.source->on_callback(pointer_read(1'060U,
-              one_contact(106U, {.id = 9U, .x = 350.0, .y = 200.0, .active = true}))) ==
+    CHECK(fixture.source->on_callback(
+              pointer_read(1'060U, one_contact(106U, {.id = 9U, .x = 350.0, .y = 200.0}))) ==
           publication_outcome::partial_only);
     CHECK(sink.frame_count == 4U);
     CHECK(fixture.source->on_callback(pointer_read(1'070U, empty_contacts(107U))) ==
@@ -175,8 +134,8 @@ TEST_CASE("gameinput.publication.click_loss_releases_the_button_without_losing_p
     REQUIRE(fixture.ready());
     REQUIRE(fixture.source->begin_system_input_generation(
         system_input_generation_seed{.generation = sink.generation, .cut = 100U}));
-    REQUIRE(fixture.source->begin_pointer_generation(
-        pointer_generation_seed{.generation = sink.generation, .cut = 100U}));
+    REQUIRE(fixture.source->service_pointer_clock(
+        pointer_clock_sample{.generation = sink.generation, .timestamp_us = 100U}));
 
     const auto read = [](input::pointer_contacts_observation contacts,
                           input::observation_status click_status,
@@ -192,18 +151,16 @@ TEST_CASE("gameinput.publication.click_loss_releases_the_button_without_losing_p
     REQUIRE(fixture.source->on_callback(read(empty_contacts(101U), observed, false)) ==
             publication_outcome::published);
     REQUIRE(fixture.source->on_callback(
-                read(one_contact(102U, {.id = 7U, .x = 300.0, .y = 200.0, .active = true}),
-                    observed,
-                    true)) == publication_outcome::published);
+                read(one_contact(102U, {.id = 7U, .x = 300.0, .y = 200.0}), observed, true)) ==
+            publication_outcome::published);
     REQUIRE(sink.frame_count == 3U);
     CHECK(sink.frames[1U].kind == system_input::frame_kind::pointer_ready);
     CHECK(sink.frames[2U].kind == system_input::frame_kind::observation);
     CHECK(sink.frames[2U].active == system_binding_bit(*mappings, input::source::touch_fallback));
 
     REQUIRE(fixture.source->on_callback(
-                read(one_contact(103U, {.id = 7U, .x = 405.0, .y = 198.0, .active = true}),
-                    unavailable,
-                    false)) == publication_outcome::published);
+                read(one_contact(103U, {.id = 7U, .x = 405.0, .y = 198.0}), unavailable, false)) ==
+            publication_outcome::published);
     REQUIRE(sink.frame_count == 5U);
     CHECK(sink.frames[3U].kind == system_input::frame_kind::observation);
     CHECK(sink.frames[3U].active == 0U);
@@ -261,25 +218,18 @@ TEST_CASE("gameinput.publication.mechanical_click_precedes_drag_cancel_without_c
         &sink};
     REQUIRE(fixture.ready());
     REQUIRE(fixture.source->begin_system_input_generation({.generation = 17U, .cut = 100U}));
-    REQUIRE(fixture.source->begin_pointer_generation({.generation = 17U, .cut = 100U}));
+    REQUIRE(fixture.source->service_pointer_clock({.generation = 17U, .timestamp_us = 100U}));
 
     const auto publish = [&](const std::uint64_t timestamp,
                              const std::optional<input::pointer_contacts_observation> contacts,
                              const bool pressed = false) {
-        auto parts = pad_read(gamepad_state{}, timestamp, timestamp * 10U);
+        auto parts = touch_pad_read(pressed, timestamp, timestamp * 10U, true);
         parts.pointer_contacts = contacts;
-        parts.touch = input::touch_observation{
-            .click_status = input::observation_status::observed,
-            .click_pressed = pressed,
-            .contacts_status = input::observation_status::unsupported,
-            .same_reading = true,
-            .source_timestamp = timestamp,
-        };
         REQUIRE(fixture.source->on_callback(parts) == publication_outcome::published);
     };
     publish(101'000U, empty_contacts(101'000U));
-    publish(110'000U, one_contact(110'000U, {.id = 1U, .x = 300.0, .y = 200.0, .active = true}));
-    publish(140'000U, one_contact(140'000U, {.id = 1U, .x = 304.0, .y = 200.0, .active = true}));
+    publish(110'000U, one_contact(110'000U, {.id = 1U, .x = 300.0, .y = 200.0}));
+    publish(140'000U, one_contact(140'000U, {.id = 1U, .x = 304.0, .y = 200.0}));
     constexpr auto lift_stamp = 180'000U;
     publish(lift_stamp, empty_contacts(lift_stamp));
     REQUIRE(sink.frame_count == 3U);
@@ -289,8 +239,8 @@ TEST_CASE("gameinput.publication.mechanical_click_precedes_drag_cancel_without_c
     CHECK(sink.frames[2U].gesture == input::system_binding_kind::tap);
     CHECK(sink.frames[2U].tap_token == lift_stamp);
 
-    publish(240'000U, one_contact(240'000U, {.id = 2U, .x = 303.0, .y = 200.0, .active = true}));
-    publish(255'000U, one_contact(255'000U, {.id = 2U, .x = 350.0, .y = 200.0, .active = true}));
+    publish(240'000U, one_contact(240'000U, {.id = 2U, .x = 303.0, .y = 200.0}));
+    publish(255'000U, one_contact(255'000U, {.id = 2U, .x = 350.0, .y = 200.0}));
     REQUIRE(sink.frame_count == 5U);
     CHECK(sink.frames[3U].kind == system_input::frame_kind::drag);
     CHECK(sink.frames[3U].drag == system_input::drag_phase::begin);
@@ -309,9 +259,7 @@ TEST_CASE("gameinput.publication.mechanical_click_precedes_drag_cancel_without_c
     CHECK(sink.frames[6U].tap_token == lift_stamp);
     CHECK(sink.frames[6U].observation_qpc == 0U);
 
-    publish(264'000U,
-        one_contact(264'000U, {.id = 2U, .x = 370.0, .y = 200.0, .active = true}),
-        true);
+    publish(264'000U, one_contact(264'000U, {.id = 2U, .x = 370.0, .y = 200.0}), true);
     REQUIRE(sink.frame_count == 8U);
     CHECK(sink.frames[7U].kind == system_input::frame_kind::move);
     CHECK(sink.frames[7U].tap_token == 0U);
@@ -336,30 +284,25 @@ TEST_CASE("gameinput.publication.drag_cancel_precedes_the_following_swipe_observ
         &sink};
     REQUIRE(fixture.ready());
     REQUIRE(fixture.source->begin_system_input_generation({.generation = 17U, .cut = 100U}));
-    REQUIRE(fixture.source->begin_pointer_generation({.generation = 17U, .cut = 100U}));
+    REQUIRE(fixture.source->service_pointer_clock({.generation = 17U, .timestamp_us = 100U}));
 
     const auto publish = [&](const std::uint64_t timestamp,
                              const input::pointer_contacts_observation& contacts,
                              const bool pressed = false,
                              const button_mask buttons = 0U) {
-        auto parts = pad_read(make_pad(buttons), timestamp, timestamp * 10U);
-        parts.pointer_contacts = contacts;
-        parts.touch = input::touch_observation{.click_status = input::observation_status::observed,
-            .click_pressed = pressed,
-            .contacts_status = input::observation_status::unsupported,
-            .same_reading = true,
-            .source_timestamp = timestamp};
+        auto parts = pointer_read(timestamp * 10U, contacts, make_pad(buttons));
+        parts.touch = observed_click(pressed, timestamp, true);
         REQUIRE(fixture.source->on_callback(parts) == publication_outcome::published);
     };
 
     publish(101'000U, empty_contacts(101'000U));
-    publish(110'000U, one_contact(110'000U, {.id = 1U, .x = 300.0, .y = 200.0, .active = true}));
-    publish(140'000U, one_contact(140'000U, {.id = 1U, .x = 304.0, .y = 200.0, .active = true}));
+    publish(110'000U, one_contact(110'000U, {.id = 1U, .x = 300.0, .y = 200.0}));
+    publish(140'000U, one_contact(140'000U, {.id = 1U, .x = 304.0, .y = 200.0}));
     constexpr auto tap_token = 180'000U;
     publish(tap_token, empty_contacts(tap_token));
-    publish(240'000U, one_contact(240'000U, {.id = 2U, .x = 303.0, .y = 200.0, .active = true}));
-    publish(255'000U, one_contact(255'000U, {.id = 2U, .x = 350.0, .y = 200.0, .active = true}));
-    publish(258'000U, one_contact(258'000U, {.id = 2U, .x = 450.0, .y = 200.0, .active = true}));
+    publish(240'000U, one_contact(240'000U, {.id = 2U, .x = 303.0, .y = 200.0}));
+    publish(255'000U, one_contact(255'000U, {.id = 2U, .x = 350.0, .y = 200.0}));
+    publish(258'000U, one_contact(258'000U, {.id = 2U, .x = 450.0, .y = 200.0}));
     const auto before_cancel = sink.frame_count;
 
     publish(260'000U,
@@ -406,7 +349,7 @@ TEST_CASE("gameinput.publication.swipe_completion_coalesces_physical_and_wheel_e
         &sink};
     REQUIRE(fixture.ready());
     REQUIRE(fixture.source->begin_system_input_generation({.generation = 17U, .cut = 100U}));
-    REQUIRE(fixture.source->begin_pointer_generation({.generation = 17U, .cut = 100U}));
+    REQUIRE(fixture.source->service_pointer_clock({.generation = 17U, .timestamp_us = 100U}));
 
     const auto publish = [&](const std::uint64_t timestamp,
                              const input::pointer_contacts_observation& contacts,
@@ -415,8 +358,8 @@ TEST_CASE("gameinput.publication.swipe_completion_coalesces_physical_and_wheel_e
         REQUIRE(fixture.source->on_callback(parts) == publication_outcome::published);
     };
     publish(101U, empty_contacts(101U));
-    publish(102U, one_contact(102U, {.id = 1U, .x = 300.0, .y = 200.0, .active = true}));
-    publish(103U, one_contact(103U, {.id = 1U, .x = 405.0, .y = 200.0, .active = true}));
+    publish(102U, one_contact(102U, {.id = 1U, .x = 300.0, .y = 200.0}));
+    publish(103U, one_contact(103U, {.id = 1U, .x = 405.0, .y = 200.0}));
     const auto before_swipe = sink.frame_count;
 
     constexpr std::uint64_t completion_time{104U};

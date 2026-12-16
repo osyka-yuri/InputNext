@@ -1,7 +1,7 @@
 #pragma once
 
-#include "input/program.hpp"
 #include "input/remappable_buttons.hpp"
+#include "input/sources.hpp"
 
 #include <algorithm>
 #include <array>

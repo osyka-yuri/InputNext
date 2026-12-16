@@ -3,6 +3,7 @@
 #include "gameinput/core/discrete_input_tracker.hpp"
 #include "gameinput/history/capture.hpp"
 #include "gameinput/reading_parts.hpp"
+#include "input/pointer_intent.hpp"
 #include "input/pointer_tracker.hpp"
 #include "input/sources.hpp"
 #include "input/system_input_events.hpp"
@@ -27,9 +28,9 @@ struct seed_ticket final {
     std::uint64_t touch_generation{};
 };
 
-struct pointer_generation_seed final {
+struct pointer_clock_sample final {
     std::uint64_t generation{};
-    std::uint64_t cut{};
+    std::uint64_t timestamp_us{};
 };
 
 // Narrow constructor seam for exercising terminal epoch exhaustion.
@@ -86,8 +87,8 @@ public:
     void set_system_input_connection(std::uint64_t connection) noexcept;
     [[nodiscard]] bool has_discrete_input_tracker() const noexcept;
     [[nodiscard]] bool has_pointer_tracker() const noexcept;
-    [[nodiscard]] std::uint64_t pointer_generation() const noexcept;
-    [[nodiscard]] bool begin_pointer_generation(pointer_generation_seed seed) noexcept;
+    [[nodiscard]] bool needs_pointer_clock(std::uint64_t generation) const noexcept;
+    [[nodiscard]] bool service_pointer_clock(pointer_clock_sample sample) noexcept;
     [[nodiscard]] std::uint64_t system_input_generation() const noexcept;
     [[nodiscard]] bool begin_system_input_generation(system_input_generation_seed seed) noexcept;
     [[nodiscard]] bool system_input_baseline_established() const noexcept;
@@ -128,6 +129,11 @@ private:
         accepted_capture& capture);
     [[nodiscard]] bool observe_pointer_locked(const reading_parts& parts,
         input::pointer_intent& intent) noexcept;
+    [[nodiscard]] bool observe_touch_pointer_locked(input::pointer_tracker& tracker,
+        const reading_parts& parts,
+        input::pointer_intent& intent) const noexcept;
+    void publish_deferred_tap(const input::deferred_tap& tap) const noexcept;
+    void invalidate_pointer_locked() noexcept;
     void publish_pointer_intent(const input::pointer_intent& intent,
         std::uint64_t observation_qpc) noexcept;
     [[nodiscard]] bool
