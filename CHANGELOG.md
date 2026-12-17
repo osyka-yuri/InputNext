@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.5.0] - Advanced Touchpad Gestures
+
+### Added
+
+- Bind diagonal, long and two-finger swipes, double taps, long presses, circles, right-angle strokes, pinches and rotations on supported USB DualSense touchpads.
+- Choose actions by starting zone and held buttons. Adjust swipe distance and duration, or reserve gestures so they do not move the mouse cursor. See `examples/touchpad-gestures.toml` in the archive.
+
+### Upgrade Notes
+
+Install `inputnext_runtime.dll` and `inputnext-delivery.exe` from the same archive. Older companions cannot read the new gesture bindings.
+
+### Fixed
+
+- Restore keyboard and mouse input on Wine and Proton, including the first wheel step when touchpad cursor control is disabled. Wine and Proton support remains experimental.
+
+### Changed
+
+- Update the bundled Microsoft GameInput runtime to 4.1.327.
+
 ## [1.4.3]
 
 ### Fixed
