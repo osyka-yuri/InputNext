@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -22,6 +23,8 @@ enum class touch_source : std::uint8_t { none, left, right, fallback };
 struct physical_frame final {
     gamepad_state pad{};
     touch_source touch{touch_source::none};
+    // Chord evaluation requires a confirmed click classification or release.
+    bool touch_known{};
 };
 
 enum class mouse_button : std::uint8_t {
@@ -65,6 +68,13 @@ struct rule_effect final {
     friend constexpr bool operator==(const rule_effect&, const rule_effect&) noexcept = default;
 };
 
+struct chord_rule final {
+    rule_effect effect{};
+    std::uint32_t members{};
+
+    friend constexpr bool operator==(const chord_rule&, const chord_rule&) noexcept = default;
+};
+
 inline constexpr std::size_t gesture_rule_capacity{64U};
 
 struct gesture_rule final {
@@ -72,6 +82,28 @@ struct gesture_rule final {
     rule_effect effect{};
 
     friend constexpr bool operator==(const gesture_rule&, const gesture_rule&) noexcept = default;
+};
+
+inline constexpr std::size_t chord_word_bits = std::numeric_limits<std::uint64_t>::digits;
+using chord_rule_bits =
+    std::array<std::uint64_t, (compiled_chord_capacity + chord_word_bits - 1U) / chord_word_bits>;
+
+class chord_state final {
+public:
+    std::uint32_t suppressed{};
+    std::uint64_t system_active{};
+    std::uint64_t system_released{};
+
+private:
+    friend void resolve_chords(const physical_frame& frame,
+        const class program& mappings,
+        chord_state& state) noexcept;
+    friend gamepad_state project(const physical_frame& frame,
+        const class program& mappings,
+        const chord_state& chord_status) noexcept;
+
+    chord_rule_bits awaiting_break_{};
+    chord_rule_bits selected_{};
 };
 
 class program_builder;
@@ -84,6 +116,7 @@ public:
     [[nodiscard]] static program identity() noexcept;
     [[nodiscard]] static program defaults() noexcept;
     [[nodiscard]] bool has_touch_routes() const noexcept;
+    [[nodiscard]] bool has_touch_chords() const noexcept;
     [[nodiscard]] bool has_system_routes() const noexcept;
     [[nodiscard]] bool has_discrete_system_routes() const noexcept;
     [[nodiscard]] bool touchpad_cursor_enabled() const noexcept;
@@ -99,6 +132,10 @@ public:
     [[nodiscard]] const rule_effect& rule_for(source input) const noexcept {
         const auto index = static_cast<std::size_t>(input);
         return rules_[index < rules_.size() ? index : 0U];
+    }
+
+    [[nodiscard]] std::span<const chord_rule> chords() const noexcept {
+        return {chords_.data(), chord_count_};
     }
 
     [[nodiscard]] std::span<const gesture_rule> gestures() const noexcept;
@@ -121,13 +158,16 @@ private:
     };
 
     std::array<rule_effect, static_cast<std::size_t>(source::count)> rules_{};
+    std::array<chord_rule, compiled_chord_capacity> chords_{};
     compiled_gestures gestures_;
     std::array<system_binding, system_binding_capacity> system_bindings_{};
     std::array<system_action, system_action_capacity> system_actions_{};
     std::array<source, physical_source_count> singleton_order_{};
+    std::size_t chord_count_{};
     std::size_t system_binding_count_{};
     std::size_t system_action_count_{};
     bool touch_routes_{};
+    bool touch_chords_{};
     bool discrete_system_routes_{};
     bool gesture_routes_{};
     bool touchpad_cursor_enabled_{};
@@ -145,6 +185,8 @@ public:
     // Returns false for an invalid source/destination combination or threshold.
     [[nodiscard]] bool set(source input, route output) noexcept;
     [[nodiscard]] bool set(source input, std::span<const route> outputs) noexcept;
+    [[nodiscard]] bool add_chord(std::uint32_t members, route destination) noexcept;
+    [[nodiscard]] bool add_chord(std::uint32_t members, std::span<const route> outputs) noexcept;
     [[nodiscard]] bool add_gesture(gesture_selector selector,
         std::span<const route> outputs) noexcept;
     void set_touchpad_cursor_enabled(bool enabled) noexcept;
@@ -166,14 +208,29 @@ private:
         rule_effect& effect,
         system_binding_kind kind,
         bool touch_dependent) const noexcept;
+    [[nodiscard]] bool compile_chord_bindings(program& result) const noexcept;
     [[nodiscard]] bool compile_singleton_bindings(program& result) const noexcept;
     [[nodiscard]] bool compile_gesture_bindings(program& result) const noexcept;
     static void update_route_flags(program& result) noexcept;
     static void update_identity_flags(program& result) noexcept;
 };
 
-// Projects one physical frame through the compiled program.
-[[nodiscard]] gamepad_state project(const physical_frame& frame, const program& mappings) noexcept;
+// Projects one frame using the state already resolved for this program.
+[[nodiscard]] gamepad_state project(const physical_frame& frame,
+    const program& mappings,
+    const chord_state& chord_status) noexcept;
+
+// Resolves chord edges and conflicts for one committed physical reading.
+void resolve_chords(const physical_frame& frame,
+    const program& mappings,
+    chord_state& state) noexcept;
+
+// Reports whether every configured chord member has a confirmed neutral reading.
+[[nodiscard]] bool chords_neutral(const physical_frame& frame, const program& mappings) noexcept;
+
+// Returns a binding-ID mask for system chords known incomplete in this physical reading.
+[[nodiscard]] std::uint64_t chord_system_released(const physical_frame& frame,
+    const program& mappings) noexcept;
 
 // Evaluates the physical contribution consumed by any system-input route.
 [[nodiscard]] bool

@@ -215,6 +215,20 @@ remap = [{ from = "face_bottom", to = { mouse_button = "left" } }]
     CHECK(wait_until([&fixture] { return fixture.presents_buttons(XINPUT_GAMEPAD_Y); }));
 }
 
+TEST_CASE("runtime.session.mixed_output_projects_the_gamepad_even_without_the_companion",
+    "[integration][runtime][session][profiles][system-input]") {
+    const auto parsed = profiles::parse_profile(R"toml(
+[input]
+remap = [{ from = "face_bottom", to = [{ key = "left_ctrl" }, "face_right", { mouse_wheel = "up" }] }]
+)toml");
+    REQUIRE(parsed.has_value());
+    REQUIRE(parsed->diagnostics.empty());
+    REQUIRE(parsed->settings.input.system_actions().size() == 2U);
+    profile_session fixture{parsed->settings, static_cast<button_mask>(gamepad_button::south)};
+    REQUIRE(fixture.start());
+    CHECK(wait_until([&fixture] { return fixture.presents_buttons(XINPUT_GAMEPAD_B); }));
+}
+
 TEST_CASE("runtime.session.profile_file_child", "[.owned-child]") {
     const auto settings = load_process_profile();
     REQUIRE(settings.effects.left_trigger.has_value());

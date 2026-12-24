@@ -20,7 +20,10 @@ remap = [
 ]
 ```
 
-`from` names a physical control or a touchpad gesture. `to` names the final control the game receives. Unlisted sources keep their default assignments. Each source may appear once, even when it has several names. Use `to = "disabled"` to disable that source. For example, disabling physical `create` still lets a touchpad rule send logical `create`.
+A single-source `from` names a physical control or a touchpad gesture. `to` specifies one action
+or a list of actions. Unlisted sources keep their default assignments. Each source can have one
+single-source rule, including across aliases. Use `to = "disabled"` to disable that source. For
+example, disabling physical `create` still lets a touchpad rule send logical `create`.
 
 `layout` selects the names accepted in the file. Universal names work in all layouts and are the default. The connected controller determines which sources are available.
 
@@ -38,11 +41,100 @@ remap = [
 
 These controls can also be gamepad destinations. Stick movement, PS/Guide and Mute are outside the remap controls.
 
+### Button combinations
+
+Use an array of physical sources in `from` to map buttons held together on the same controller.
+This Xbox profile holds F5 while LB and D-pad Up are held together.
+
+```toml
+[input]
+layout = "xbox"
+remap = [
+    { from = ["lb", "dpad_up"], to = { key = "f5" } },
+]
+```
+
+An array requires at least two distinct sources. You can list and press them in any order.
+Use any holdable source listed above or one supported mechanical touchpad click. Touchpad
+gestures use a name or a [gesture selector](#zones-and-modifiers) in their own rule. Each combination of physical sources
+may appear once, including across aliases.
+
+The longest eligible combination wins if rules share a button. Equally long rules use their
+order in the profile. Combinations that use different buttons can run together. A combination
+starts as soon as all its buttons are held, so a single button or shorter combination can act
+before you complete a longer one. A combination that loses a conflict has to be broken and
+completed again before it can act.
+
+A selected combination takes over all its buttons. Releasing any member ends the combination.
+A member you keep holding needs a release and a new press to perform its individual action.
+Keys, mouse buttons and gamepad buttons stay held while the combination is active. A mapped
+trigger reaches full travel and a mapped wheel direction sends one step at activation.
+
+A profile can contain up to 128 TOML tables, including the root table and `[input]`.
+Each remap entry counts as one table. A structured `from` selector and each inline keyboard,
+mouse button or wheel action also count as one table each, including actions inside a list.
+With a simple source, a minimal profile fits 63 rules with one system action each or 42
+with two actions each. Other tables in the profile share the same limit.
+
+After the game regains focus, a combination already held in full needs a release and a new
+press before it can send keyboard or mouse input. You can keep a partial combination held and
+press its remaining button to finish it. If a mechanical touchpad click is still held when focus
+returns, release it before using a combination with that click.
+
+### Multiple actions
+
+Use an array in `to` to hold Left Ctrl and F5 together, or combine a gamepad button with
+a mouse button and a wheel step.
+
+```toml
+[input]
+layout = "xbox"
+remap = [
+    { from = ["lb", "dpad_up"], to = [{ key = "left_ctrl" }, { key = "f5" }] },
+    { from = "rb", to = ["b", { mouse_button = "left" }, { mouse_wheel = "up" }] },
+]
+```
+
+The list must be flat and nonempty. Each gamepad button, trigger, key or mouse button can appear
+once per list. Repeating a wheel action sends another step at that position. Use `"disabled"`
+or `["disabled"]` by itself to disable a rule's output. A disabled combination still claims
+its physical controls when it wins.
+
+For a single rule with free targets, InputNext sends new system actions in list order.
+Each eligible wheel step is attempted on activation. Keys and mouse buttons remain held until
+their last owner releases them. If multiple rules need the same key or mouse button in one
+observation, they share the hold. For example, switching from `[Ctrl, F5]` to `[Ctrl, LMB]`
+releases F5, keeps Ctrl held, and presses the left mouse button.
+
+For rules starting in the same observation, compatible list orders are preserved together.
+If the required order would form a cycle, InputNext retains earlier ordering constraints.
+Physical combinations are considered from longest to shortest, and ties follow their order
+in the profile. Single-source rules follow the combinations, then the simultaneous gesture.
+Targets that are already held are available without another press.
+When several targets lose their last owners in one observation, InputNext attempts to release
+them in reverse order of their confirmed presses. If a single list pressed all its targets
+and releases them together, this is the reverse of its hold actions in `to`. A shared target
+can remain held after the rest of the list releases. Retrying a failed release can change the
+order in which releases complete.
+
+The virtual gamepad receives its own state snapshot. A game can see that state before it
+receives keyboard or mouse events from the same rule. Windows may insert other input between
+InputNext's system events. A local mouse rejection can skip that action while eligible
+keyboard actions proceed. A delivery failure can stop the remainder of a list after some
+actions have reached Windows. An expired or discarded wheel step or gesture does not run
+again during recovery. InputNext retries release of confirmed holds when delivery fails.
+
 ### Trigger thresholds
 
 With `layout = "playstation"`, `{ from = "l2", to = "l1", threshold = 0.7 }` makes L2 send L1 from 70% travel. Trigger rules that send a gamepad button, keyboard key, mouse button or wheel step accept a `threshold`. It defaults to `0.5` and must be finite, greater than `0`, and at most `1`.
 
+A combination with LT or RT accepts the same `threshold` and uses it for every trigger in the
+combination. A trigger counts as held at or above the threshold and released below it.
+
 A button mapped to a trigger sends full travel when pressed. A trigger mapped to another trigger keeps its analog value. If several sources send the same trigger, the highest value wins. A logical button stays pressed while any of its sources is active.
+
+In a mixed assignment such as `{ from = "left_trigger", to = ["right_trigger", { key = "f5" }] }`,
+the right trigger receives the analog value and F5 uses the threshold.
 
 ### Touchpad clicks
 
@@ -66,7 +158,8 @@ New input requires the game to be in the foreground and to accept injected keybo
 
 Keyboard and mouse delivery on Wine and Proton is experimental. InputNext ignores Wine's UIAccess flag only when Wine reports it even without a token. Windows privilege isolation and sleep notifications may be unavailable.
 
-Mapping a physical control to keyboard or mouse input replaces its gamepad assignment even when delivery is unavailable.
+A remap replaces the control's default gamepad action. Explicit gamepad targets in a mixed
+action list still apply when keyboard or mouse delivery is unavailable.
 
 The companion attempts to release a key or mouse button when its last mapped source releases or disconnects, or when delivery resets after focus loss or game exit. A controller that stops reporting while connected can leave input held until reset. Forcibly terminating the companion can leave input held too. Pressing and releasing the affected key or button on a physical keyboard or mouse usually clears it.
 
@@ -119,7 +212,11 @@ A new press requires the pointer over the foreground game's client area. A hold 
 
 Cursor movement and gestures require a supported DualSense over USB. Lift all fingers before resuming after a focus change or controller replacement. [USB device qualification](input-qualification.md#supervised-usb-qualification)
 
-[Mechanical clicks](#touchpad-clicks) keep their own assignments. A gesture sends a brief press or wheel step. Games that poll input state can miss these brief presses.
+[Mechanical clicks](#touchpad-clicks) keep their own assignments. A swipe or tap can run a list
+of system actions. It holds newly pressed targets together until its actions finish, then
+releases those targets in reverse press order unless another rule still holds them. An
+already held target participates in the gesture without another press. Games that poll input
+state can miss these brief presses.
 
 #### Touchpad cursor
 
@@ -207,7 +304,8 @@ order. A rule with `to = "disabled"` can mask a more general assignment. Duplica
 selectors and overlapping zones of equal priority where neither contains the other
 invalidate the input section. The short name and its equivalent table count as one selector.
 For instance, `two_finger_tap` is equivalent to `{ gesture = "tap", fingers = 2 }`.
-The runtime shares 64 system assignments across buttons and gestures. The [profile limits](#validation-and-errors) also apply. With a structured
+The runtime shares 64 system assignments and 255 system actions across buttons, combinations
+and gestures. The [profile limits](#validation-and-errors) also apply. With a structured
 `from` and one key per rule, a minimal profile fits 42 rules. Eight directions and a tap
 in each of four quadrants use 36. Install matching runtime and delivery binaries.
 Existing bindings retain their wire identifiers. Older delivery versions reject
@@ -318,7 +416,7 @@ and start over. A second finger cancels any one-finger gesture.
   while it waits. Delivery drops the tap if it reaches 250 ms of age.
   Choose either `double_tap` or `tap_drag` in a profile.
 - **Scroll.** Set `enabled = true` under `[input.touchpad_scroll]`. With the pointer over the foreground game's client area, move two fingers together vertically or horizontally. Lift both fingers to start a new gesture.
-- **Tap-to-drag.** Set `tap_drag = true` under `[input.touchpad_cursor]` with cursor control enabled and `tap` mapped to the left mouse button. Tap once to send a left click, quickly touch down near the same spot, then move your finger to drag. Drag holds the left mouse button. Lift to release.
+- **Tap-to-drag.** Set `tap_drag = true` under `[input.touchpad_cursor]` with cursor control enabled and the left mouse button in the `tap` assignment. Tap once to send a left click, quickly touch down near the same spot, then move your finger to drag. Drag holds the left mouse button. The other actions in the tap assignment run at the tap. Lift to release.
 
 Drag starts from the ordinary `tap` mapping. A zone-specific tap or an exclusive
 one-finger motion assignment takes priority over dragging in that area.
@@ -428,6 +526,6 @@ cmake --build --preset windows-x64 --parallel 16 --target inputnext_profile_vali
 ./build/windows-x64/tools/profile_validator/inputnext_profile_validator.exe ./examples/inputnext.toml
 ```
 
-The validator returns `0` for a valid profile, `1` for a file or configuration error, and `2` for invalid command-line usage. `input_remap=identity` means ordinary buttons and triggers keep their default assignments. `touchpad_routes=enabled` reports mechanical click assignments. Device support is checked at connection time.
+The validator returns `0` for a valid profile, `1` for a file or configuration error, and `2` for invalid command-line usage. `input_remap=identity` means ordinary buttons and triggers keep their default assignments. `touchpad_routes=enabled` indicates that the compiled profile uses a mechanical touchpad click as a standalone source or as a member of a combination. Device support is checked at connection time.
 
 Shutdown closes profile contexts before output backends; [output cleanup](gameinput-output.md#ownership) describes the native completion and neutralization limits.

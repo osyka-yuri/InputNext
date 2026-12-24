@@ -48,4 +48,26 @@ public:
     return id.has_value() ? (std::uint64_t{1U} << id.value_or(0U)) : 0U;
 }
 
+[[nodiscard]] inline std::uint64_t system_chord_binding_bit(const input::program& mappings,
+    const std::size_t chord_index) noexcept {
+    const auto chords = mappings.chords();
+    if (chord_index >= chords.size()) {
+        return 0U;
+    }
+    const auto binding = chords[chord_index].effect.system_binding_id;
+    return binding.has_value() ? (std::uint64_t{1U} << binding.value_or(0U)) : 0U;
+}
+
+[[nodiscard]] inline std::uint64_t system_chord_binding_bit_for_members(
+    const input::program& mappings,
+    const std::uint32_t members) noexcept {
+    for (const auto& chord : mappings.chords()) {
+        const auto binding = chord.effect.system_binding_id;
+        if (chord.members == members) {
+            return binding.has_value() ? (std::uint64_t{1U} << binding.value_or(0U)) : 0U;
+        }
+    }
+    return 0U;
+}
+
 } // namespace inputnext::gameinput_test_support

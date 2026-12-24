@@ -112,6 +112,7 @@ private:
         bool guide{};
         bool touch{};
         bool seed{};
+        std::optional<gamepad_state> projected_pad;
     };
 
     static constexpr std::array swipe_sources{
@@ -149,6 +150,7 @@ private:
     void commit_system_input(const reading_parts& parts,
         bool accept_pad,
         bool accept_touch,
+        bool lost_chord_click,
         bool is_seed,
         system_input_seed_ticket ticket) noexcept;
     [[nodiscard]] publication_outcome map_publication_failure(error failure) noexcept;
@@ -158,7 +160,8 @@ private:
         bool accept_pad,
         bool accept_guide,
         bool accept_touch,
-        bool is_seed);
+        bool is_seed,
+        std::optional<gamepad_state> projected_pad = std::nullopt);
 
     mutable std::mutex mutex_;
     std::optional<producer_binding> producer_;
@@ -177,6 +180,7 @@ private:
     std::optional<input::touch_observation> pad_touch_observation_ = std::nullopt;
     bool pad_touch_observation_accepted_{};
     input::touch_resolver touch_;
+    input::chord_state chords_;
     std::unique_ptr<discrete_input_tracker> discrete_input_tracker_;
     system_input::input_sink* system_input_sink_{};
     std::optional<input::pointer_tracker> pointer_tracker_;

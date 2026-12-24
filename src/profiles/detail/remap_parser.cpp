@@ -11,7 +11,9 @@
 #include "located_diagnostic.hpp"
 #include "profiles/parser.hpp"
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -201,11 +203,42 @@ struct rule_fields final {
 [[nodiscard]] std::optional<std::vector<route>> parse_targets(const toml::node& node,
     const control_layout& layout,
     std::vector<diagnostic>& diagnostics) {
-    auto target = parse_target_node(node, layout, diagnostics);
-    if (!target.has_value()) {
+    std::vector<route> targets;
+    if (const auto* array = node.as_array(); array != nullptr) {
+        if (array->empty()) {
+            diagnostics.push_back(located_diagnostic(node,
+                "Input remap destination array must contain at least one action"));
+            return std::nullopt;
+        }
+        targets.reserve(array->size());
+        for (const auto& member : *array) {
+            if (member.is_array()) {
+                diagnostics.push_back(
+                    located_diagnostic(member, "Input remap destination arrays cannot be nested"));
+                return std::nullopt;
+            }
+            auto target = parse_target_node(member, layout, diagnostics);
+            if (!target.has_value()) {
+                return std::nullopt;
+            }
+            targets.push_back(*target);
+        }
+    } else {
+        auto target = parse_target_node(node, layout, diagnostics);
+        if (!target.has_value()) {
+            return std::nullopt;
+        }
+        targets.push_back(*target);
+    }
+
+    if (targets.size() > 1U && std::ranges::any_of(targets, [](const route& target) {
+            return target.kind == target_kind::disabled;
+        })) {
+        diagnostics.push_back(
+            located_diagnostic(node, "Disabled cannot be combined with other input remap actions"));
         return std::nullopt;
     }
-    return std::vector<route>{*target};
+    return targets;
 }
 
 [[nodiscard]] bool apply_threshold(const toml::node* threshold_node,
@@ -254,6 +287,84 @@ struct rule_fields final {
         return std::nullopt;
     }
     return targets;
+}
+
+[[nodiscard]] std::optional<std::uint32_t> parse_chord_members(const toml::array& array,
+    const control_layout& layout,
+    std::vector<diagnostic>& diagnostics) {
+    if (array.size() < 2U) {
+        diagnostics.push_back(located_diagnostic(array,
+            "An input chord must contain at least two distinct physical controls"));
+        return std::nullopt;
+    }
+
+    std::uint32_t members{};
+    for (const auto& node : array) {
+        const auto name = node.value_exact<std::string>();
+        if (!name.has_value()) {
+            diagnostics.push_back(
+                located_diagnostic(node, "Input chord members must be control-name strings"));
+            return std::nullopt;
+        }
+        const auto input_source = resolve_control(*name, layout);
+        if (!input_source.has_value() ||
+            static_cast<std::size_t>(*input_source) >= input::physical_source_count) {
+            diagnostics.push_back(located_diagnostic(node,
+                "Unknown or non-holdable input chord member: '" + *name + "'"));
+            return std::nullopt;
+        }
+        const auto bit = std::uint32_t{1U} << static_cast<std::uint32_t>(*input_source);
+        if ((members & bit) != 0U) {
+            diagnostics.push_back(located_diagnostic(node,
+                "Duplicate input chord member after name resolution: '" + *name + "'"));
+            return std::nullopt;
+        }
+        members |= bit;
+    }
+    if (std::popcount(members & input::touch_source_mask) > 1) {
+        diagnostics.push_back(located_diagnostic(array,
+            "An input chord can contain at most one touchpad click source"));
+        return std::nullopt;
+    }
+    return members;
+}
+
+void parse_chord_rule(const toml::node& node,
+    const toml::array& array,
+    const rule_fields& fields,
+    const control_layout& layout,
+    program_builder& builder,
+    std::vector<diagnostic>& diagnostics) {
+    const auto members = parse_chord_members(array, layout, diagnostics);
+    if (!members.has_value() || fields.to == nullptr) {
+        if (fields.to == nullptr) {
+            diagnostics.push_back(located_diagnostic(node, "Input remap rule requires 'to'"));
+        }
+        return;
+    }
+
+    auto destinations = parse_targets(*fields.to, layout, diagnostics);
+    if (!destinations.has_value()) {
+        return;
+    }
+    if (fields.threshold != nullptr) {
+        if ((*members & input::trigger_source_mask) == 0U) {
+            diagnostics.push_back(located_diagnostic(*fields.threshold,
+                "Threshold is allowed only when an input chord contains an analog trigger"));
+            return;
+        }
+        const auto parsed_threshold = parse_threshold(*fields.threshold, diagnostics);
+        if (!parsed_threshold.has_value()) {
+            return;
+        }
+        for (auto& destination : *destinations) {
+            destination.threshold = *parsed_threshold;
+        }
+    }
+    if (!builder.add_chord(*members, *destinations)) {
+        diagnostics.push_back(
+            located_diagnostic(node, "Invalid or duplicate input chord assignment"));
+    }
 }
 
 [[nodiscard]] bool register_source(const source input_source,
@@ -349,10 +460,14 @@ void parse_rule(const toml::node& node,
         }
         return;
     }
+    if (const auto* array = fields->from->as_array(); array != nullptr) {
+        parse_chord_rule(node, *array, *fields, layout, builder, diagnostics);
+        return;
+    }
     const auto source_name = fields->from->value_exact<std::string>();
     if (!source_name.has_value()) {
         diagnostics.push_back(located_diagnostic(*fields->from,
-            "Input remap source must be a TOML string or gesture-selector table"));
+            "Input remap source must be a TOML string or an array of strings"));
         return;
     }
     const auto input_source = resolve_control(*source_name, layout);

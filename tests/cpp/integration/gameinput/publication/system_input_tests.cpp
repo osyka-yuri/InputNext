@@ -382,11 +382,13 @@ TEST_CASE("gameinput.publication.pending_touch_drop_precedes_a_wheel_observation
     discrete_input_tracker tracker{sink, mappings};
     tracker.set_connection(17U);
     REQUIRE(tracker.begin_generation({.generation = sink.generation, .cut = 100U}));
-    tracker.observe(touch_pad_read(false, 101U, 1'010U, true), true, true);
+    const input::chord_state committed{};
+
+    tracker.observe(touch_pad_read(false, 101U, 1'010U, true), true, true, committed);
     REQUIRE(sink.frame_count == 1U);
     CHECK(sink.frames[0U].kind == system_input::frame_kind::baseline);
 
-    tracker.observe(touch_pad_read(true, 102U, 1'020U, true), true, true);
+    tracker.observe(touch_pad_read(true, 102U, 1'020U, true), true, true, committed);
     const auto press = tracker.take_pending_observation();
     REQUIRE(press.has_value());
     sink.submit(press.value_or(system_input::frame{}));
@@ -397,7 +399,7 @@ TEST_CASE("gameinput.publication.pending_touch_drop_precedes_a_wheel_observation
     tracker.invalidate_touch();
     auto wheel_read = touch_pad_read(false, 103U, 1'030U, true);
     wheel_read.pad = make_pad(static_cast<button_mask>(gamepad_button::right_shoulder));
-    tracker.observe(wheel_read, true, false);
+    tracker.observe(wheel_read, true, false, committed);
 
     // The mandatory release is submitted before the optional wheel pulse replaces the slot.
     REQUIRE(sink.frame_count == 3U);

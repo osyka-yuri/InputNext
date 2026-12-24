@@ -52,6 +52,10 @@ bool program::has_touch_routes() const noexcept {
     return touch_routes_;
 }
 
+bool program::has_touch_chords() const noexcept {
+    return touch_chords_;
+}
+
 bool program::has_system_routes() const noexcept {
     return discrete_system_routes_ || gesture_routes_;
 }
@@ -81,7 +85,7 @@ const gesture_motion_settings& program::swipes() const noexcept {
 }
 
 bool program::needs_gesture_click_observation() const noexcept {
-    if (touchpad_scroll_enabled_ || rule_for(source::tap).action_count != 0U ||
+    if (touch_chords_ || touchpad_scroll_enabled_ || rule_for(source::tap).action_count != 0U ||
         rule_for(source::two_finger_tap).action_count != 0U) {
         return true;
     }

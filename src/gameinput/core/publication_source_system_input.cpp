@@ -317,6 +317,7 @@ bool publication_source::observe_touch_pointer_locked(input::pointer_tracker& tr
 void publication_source::commit_system_input(const reading_parts& parts,
     bool accept_pad,
     bool accept_touch,
+    bool lost_chord_click,
     bool is_seed,
     system_input_seed_ticket ticket) noexcept {
     if (accept_pad) {
@@ -331,10 +332,12 @@ void publication_source::commit_system_input(const reading_parts& parts,
             parts.touch->source_timestamp == parts.source_timestamp_us;
         pad_touch_observation_ = pad_touch_observation_accepted_ ? parts.touch : std::nullopt;
     }
-    if (is_seed) {
-        discrete_input_tracker_->seed(ticket, parts, accept_pad, accept_touch);
+    if (lost_chord_click && !accept_pad) {
+        discrete_input_tracker_->invalidate_touch(parts);
+    } else if (is_seed) {
+        discrete_input_tracker_->seed(ticket, parts, accept_pad, accept_touch, &chords_);
     } else {
-        discrete_input_tracker_->observe(parts, accept_pad, accept_touch);
+        discrete_input_tracker_->observe(parts, accept_pad, accept_touch, chords_);
     }
 }
 

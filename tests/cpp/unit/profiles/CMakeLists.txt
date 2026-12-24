@@ -2,6 +2,7 @@ add_executable(inputnext_profiles_unit_tests
     parser_tests.cpp
     gesture_parser_tests.cpp
     input_parser_tests.cpp
+    input_chord_parser_tests.cpp
     input_system_routes_tests.cpp
     parser_limits_tests.cpp
     stream_tests.cpp

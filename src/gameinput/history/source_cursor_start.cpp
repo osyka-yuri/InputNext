@@ -14,6 +14,7 @@
 #include <expected>
 #include <memory>
 #include <new>
+#include <optional>
 #include <utility>
 
 namespace inputnext::gameinput_detail {
@@ -52,6 +53,37 @@ constexpr auto native_retry_delay = std::chrono::seconds{1};
     return history_failure{.code = code, .native_code = native_code};
 }
 
+[[nodiscard]] bool native_anchor_follows_cut(const native_history_seed& seed,
+    const capture_snapshot& snapshot,
+    const input::program& mappings) noexcept {
+    const auto anchor = seed.bootstrap_anchor_timestamp_us;
+    const auto follows = [anchor](const std::optional<capture_boundary>& boundary) noexcept {
+        const auto timestamp = boundary.value_or(capture_boundary{}).source_timestamp_us;
+        return !boundary.has_value() || (timestamp != 0U && anchor > timestamp);
+    };
+    if (anchor == 0U || !snapshot.first_pad.has_value() || !follows(snapshot.first_pad) ||
+        !follows(snapshot.last_pad_cut)) {
+        return false;
+    }
+    if (!mappings.has_touch_chords() || !snapshot.input_profile.touch_enabled()) {
+        return true;
+    }
+    const auto first_touch = snapshot.touch.first_accepted_timestamp.value_or(0U);
+    // Loss can be stamped with the last accepted pad. Fresh click evidence places the anchor
+    // inside the current touch epoch even when the loss itself had no native timestamp.
+    return !snapshot.touch.awaiting_release && !snapshot.touch.epoch_exhausted &&
+           first_touch != 0U && anchor > first_touch && follows(snapshot.last_touch_cut);
+}
+
+[[nodiscard]] bool native_replay_context_matches(const capture_snapshot& before,
+    const capture_snapshot& after) noexcept {
+    return before.first_pad == after.first_pad && before.last_pad_cut == after.last_pad_cut &&
+           before.last_touch_cut == after.last_touch_cut &&
+           before.input_profile == after.input_profile && before.touch.epoch == after.touch.epoch &&
+           before.coverage_generation == after.coverage_generation &&
+           before.callback_coverage == after.callback_coverage;
+}
+
 } // namespace
 
 history_result<history_detail::cursor_seed> source_history_cursor::start(
@@ -62,13 +94,17 @@ history_result<history_detail::cursor_seed> source_history_cursor::start(
         return std::unexpected(failure(history_error::invalid_argument));
     }
 
+    // A chord fallback starts at this position even if native recovery takes time.
     const auto snapshot = capture_.snapshot();
     if (snapshot.closed) {
         return std::unexpected(failure(history_error::disconnected));
     }
     input_profile_ = snapshot.input_profile;
     touch_epoch_ = snapshot.touch.epoch;
-    if (input_profile_.history == input_history_path::callback_capture) {
+    const auto& mappings = capture_.projection();
+    const bool chord_profile = !mappings.chords().empty();
+    if ((prefer_capture_restart_ && chord_profile) ||
+        input_profile_.history == input_history_path::callback_capture) {
         return start_fallback(snapshot,
             native_failure{.cause = native_failure_cause::api_unavailable});
     }
@@ -81,18 +117,27 @@ history_result<history_detail::cursor_seed> source_history_cursor::start(
 
     auto created = create_native_cursor(snapshot);
     if (!created.has_value()) {
-        return start_without_native(capture_.snapshot(), created.error());
+        return start_without_native(chord_profile ? snapshot : capture_.snapshot(),
+            created.error());
     }
 
     native_cursor_ = std::move(*created);
-    const auto seed = native_cursor_->start();
+    const auto seed = native_cursor_->start(mappings);
     if (!seed.has_value()) {
         const auto native_failure_value = seed.error();
         native_cursor_.reset();
-        return start_without_native(capture_.snapshot(), native_failure_value);
+        return start_without_native(chord_profile ? snapshot : capture_.snapshot(),
+            native_failure_value);
     }
 
     const auto after = capture_.snapshot();
+    if (chord_profile && (!native_anchor_follows_cut(*seed, snapshot, mappings) ||
+                             !native_replay_context_matches(snapshot, after))) {
+        native_cursor_.reset();
+        return start_without_native(snapshot,
+            native_failure{.cause = native_failure_cause::no_current_reading,
+                .input_reason = input_fallback_reason::history_lost});
+    }
     if (input_profile_.touch_enabled() &&
         (!same_touch_epoch(after) || !after.callback_coverage ||
             snapshot.coverage_generation != after.coverage_generation)) {
@@ -133,6 +178,10 @@ history_result<history_detail::cursor_seed> source_history_cursor::start_without
     if (native_failure_value.cause == native_failure_cause::device_disconnected) {
         return std::unexpected(to_history_failure(native_failure_value));
     }
+    if (!capture_.projection().chords().empty()) {
+        input_profile_ = snapshot.input_profile;
+        touch_epoch_ = snapshot.touch.epoch;
+    }
     capture_.record_fallback(native_failure_value.input_reason);
     return start_fallback(snapshot, native_failure_value);
 }
@@ -158,7 +207,9 @@ history_result<history_detail::cursor_seed> source_history_cursor::start_native(
     guide_fresh_ = snapshot.guide_fresh;
     callback_coverage_ = snapshot.callback_coverage;
     coverage_generation_ = snapshot.coverage_generation;
+    native_pad_cut_ = snapshot.last_pad_cut;
     current_pad_ = without_guide(seed.baseline.state);
+    current_chords_ = seed.chords;
     current_touch_ = input_profile_.touch_enabled() ? seed.touch : input::touch_source::none;
     auto baseline_qpc = seed.baseline.observation_qpc;
     auto baseline_source_timestamp = seed.baseline.source_timestamp_us;
@@ -210,37 +261,56 @@ history_result<history_detail::cursor_seed> source_history_cursor::start_fallbac
     if (current_snapshot.closed) {
         return std::unexpected(failure(history_error::disconnected));
     }
-    if (!same_touch_epoch(current_snapshot)) {
-        capture_.record_fallback(input_fallback_reason::epoch_changed);
+    const auto chord_profile = !capture_.projection().chords().empty();
+    const capture_snapshot* selected_snapshot = &snapshot;
+    if (chord_profile) {
+        if (!same_touch_epoch(current_snapshot) ||
+            current_snapshot.coverage_generation != snapshot.coverage_generation ||
+            current_snapshot.callback_coverage != snapshot.callback_coverage) {
+            capture_.record_fallback(input_fallback_reason::epoch_changed);
+            return std::unexpected(failure(history_error::history_lost));
+        }
+        if (current_snapshot.oldest_position > snapshot.next_position) {
+            return std::unexpected(failure(history_error::history_lost));
+        }
+    } else {
+        if (!same_touch_epoch(current_snapshot)) {
+            capture_.record_fallback(input_fallback_reason::epoch_changed);
+        }
+        if (!current_snapshot.fallback_baseline.has_value() ||
+            current_snapshot.fallback_baseline->effective_qpc == 0U) {
+            return std::unexpected(to_history_failure(native_failure_value));
+        }
+        baseline = *current_snapshot.fallback_baseline;
+        selected_snapshot = &current_snapshot;
     }
-    if (!current_snapshot.fallback_baseline.has_value() ||
-        current_snapshot.fallback_baseline->effective_qpc == 0U) {
-        return std::unexpected(to_history_failure(native_failure_value));
-    }
-    baseline = *current_snapshot.fallback_baseline;
 
     current_pad_ = without_guide(baseline.state);
-    input_profile_ = current_snapshot.input_profile;
-    current_touch_ =
-        input_profile_.touch_enabled() ? current_snapshot.touch.source : input::touch_source::none;
-    touch_epoch_ = current_snapshot.touch.epoch;
+    current_chords_ = {};
+    input_profile_ = selected_snapshot->input_profile;
+    current_touch_ = input_profile_.touch_enabled() ? selected_snapshot->touch.source
+                                                    : input::touch_source::none;
+    touch_epoch_ = selected_snapshot->touch.epoch;
     guide_known_ = baseline.guide_known;
     guide_pressed_ = guide_known_ && guide_pressed(baseline.state);
-    guide_fresh_ = current_snapshot.guide_fresh;
-    callback_coverage_ = current_snapshot.callback_coverage;
-    coverage_generation_ = current_snapshot.coverage_generation;
+    guide_fresh_ = selected_snapshot->guide_fresh;
+    callback_coverage_ = selected_snapshot->callback_coverage;
+    coverage_generation_ = selected_snapshot->coverage_generation;
     timeline_floor_qpc_ = baseline.effective_qpc;
-    capture_position_ = current_snapshot.next_position;
-    capture_position_exhausted_ = current_snapshot.exhausted;
+    capture_position_ = selected_snapshot->next_position;
+    capture_position_exhausted_ = selected_snapshot->exhausted;
     fallback_mode_ = true;
     initialized_ = true;
+    prefer_capture_restart_ = false;
     capture_.record_selected_history(input_history_path::callback_capture);
     if (!capture_position_exhausted_ &&
         input_profile_.history != input_history_path::callback_capture) {
         schedule_native_retry(current_time());
     }
 
-    baseline.state = logical_state(guide_known_);
+    if (!chord_profile) {
+        baseline.state = logical_state(guide_known_);
+    }
     return history_detail::cursor_seed{
         .baseline = baseline,
         .qpc_frequency = qpc_frequency,
@@ -256,7 +326,7 @@ history_detail::cursor_step source_history_cursor::try_native_promotion() noexce
         native_failure_value = created.error();
     } else {
         const auto probe = std::move(*created);
-        const auto started = probe->start();
+        const auto started = probe->start(capture_.projection());
         if (!started.has_value()) {
             native_failure_value = started.error();
         } else {
@@ -266,6 +336,13 @@ history_detail::cursor_step source_history_cursor::try_native_promotion() noexce
             }
             if (snapshot.exhausted) {
                 native_retry_at_.reset();
+                return make_step(cursor_step_kind::progress);
+            }
+            if (!capture_.projection().chords().empty() &&
+                (!native_anchor_follows_cut(*started, before, capture_.projection()) ||
+                    !native_replay_context_matches(before, snapshot))) {
+                capture_.record_fallback(input_fallback_reason::history_lost);
+                schedule_native_retry(current_time());
                 return make_step(cursor_step_kind::progress);
             }
             if (before.input_profile.touch_enabled() &&

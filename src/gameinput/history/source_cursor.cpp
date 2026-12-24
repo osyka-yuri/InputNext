@@ -59,6 +59,11 @@ history_detail::cursor_step source_history_cursor::next(history_time now) noexce
             make_step(context == capture_context_status::closed ? cursor_step_kind::disconnected
                                                                 : cursor_step_kind::history_lost);
     }
+    if (step.kind == cursor_step_kind::history_lost && !capture_.projection().chords().empty() &&
+        !native_promotion_cut_) {
+        prefer_capture_restart_ = true;
+    }
+    native_promotion_cut_ = false;
     return step;
 }
 
@@ -91,6 +96,9 @@ std::optional<history_detail::cursor_step> source_history_cursor::read_native_ca
     case capture_read_kind::end:
         return std::nullopt;
     case capture_read_kind::overwritten:
+        if (!capture_.projection().chords().empty()) {
+            return make_step(cursor_step_kind::history_lost);
+        }
         if (captured.overwritten_control_position >= capture_position_) {
             return make_step(cursor_step_kind::history_lost);
         }
@@ -191,6 +199,7 @@ history_detail::cursor_step source_history_cursor::merge_native_step() noexcept 
 history_detail::cursor_step source_history_cursor::next_fallback(history_time now) noexcept {
     if (promotion_pending_) {
         if (capture_position_ >= promotion_end_position_) {
+            native_promotion_cut_ = true;
             return make_step(cursor_step_kind::history_lost);
         }
     } else if (native_retry_at_.has_value() && now >= *native_retry_at_) {
@@ -208,6 +217,7 @@ history_detail::cursor_step source_history_cursor::next_fallback(history_time no
     switch (captured.kind) {
     case capture_read_kind::record:
         if (promotion_pending_ && captured.record.position >= promotion_end_position_) {
+            native_promotion_cut_ = true;
             return make_step(cursor_step_kind::history_lost);
         }
         advance_capture_position();
@@ -281,6 +291,7 @@ history_detail::cursor_step source_history_cursor::emit_native(
     const auto reading = step.reading;
     current_pad_ = without_guide(reading.state);
     current_touch_ = input_profile_.touch_enabled() ? step.touch : input::touch_source::none;
+    current_chords_ = step.chords;
     const bool guide_is_current = callback_coverage_ && guide_fresh_ && guide_known_;
     return emit_reading({.source_timestamp_us = reading.source_timestamp_us,
                             .effective_qpc = reading.observation_qpc},
@@ -293,6 +304,9 @@ history_detail::cursor_step source_history_cursor::emit_fallback(
     if (record.kind == capture_record_kind::guide_cut ||
         record.kind == capture_record_kind::fallback_cut ||
         record.kind == capture_record_kind::touch_cut) {
+        return make_step(cursor_step_kind::history_lost);
+    }
+    if (!capture_.projection().chords().empty() && !record.projected) {
         return make_step(cursor_step_kind::history_lost);
     }
     current_touch_ = record.touch;
@@ -310,14 +324,17 @@ history_detail::cursor_step source_history_cursor::emit_fallback(
     const auto origin = record.kind == capture_record_kind::guide
                             ? history_record_origin::callback_guide
                             : history_record_origin::callback_pad;
-    return emit_reading(record.sample, origin, guide_known_);
+    return emit_reading(record.sample, origin, guide_known_, record.projected);
 }
 
 history_detail::cursor_step source_history_cursor::emit_reading(history_sample reading,
     history_record_origin origin,
-    bool guide_known) noexcept {
+    bool guide_known,
+    bool projected) noexcept {
     timeline_floor_qpc_ = (std::max)(reading.effective_qpc, timeline_floor_qpc_);
-    reading.state = logical_state(guide_known);
+    if (!projected) {
+        reading.state = logical_state(guide_known);
+    }
     reading.effective_qpc = timeline_floor_qpc_;
     reading.guide_known = guide_known;
     return history_detail::cursor_step{
@@ -394,10 +411,14 @@ source_history_cursor::capture_context_status source_history_cursor::read_captur
     if (snapshot.closed) {
         return capture_context_status::closed;
     }
-    if (same_touch_epoch(snapshot)) {
+    const bool pad_cut = !fallback_mode_ && !capture_.projection().chords().empty() &&
+                         (snapshot.last_pad_cut != native_pad_cut_ ||
+                             snapshot.coverage_generation != coverage_generation_);
+    if (same_touch_epoch(snapshot) && !pad_cut) {
         return capture_context_status::current;
     }
-    capture_.record_fallback(input_fallback_reason::epoch_changed);
+    capture_.record_fallback(
+        pad_cut ? input_fallback_reason::history_lost : input_fallback_reason::epoch_changed);
     pending_native_.reset();
     pending_guide_.reset();
     return capture_context_status::epoch_changed;
@@ -408,8 +429,13 @@ gamepad_state source_history_cursor::logical_state(bool guide_known) const noexc
     if (guide_known && guide_pressed_) {
         pad.buttons |= guide_mask;
     }
-    return input::project(input::physical_frame{.pad = pad, .touch = current_touch_},
-        capture_.projection());
+    return input::project(
+        input::physical_frame{
+            .pad = pad,
+            .touch = current_touch_,
+        },
+        capture_.projection(),
+        current_chords_);
 }
 
 bool source_history_cursor::same_touch_epoch(const capture_snapshot& snapshot) const noexcept {
@@ -421,11 +447,13 @@ void source_history_cursor::reset_progress() noexcept {
     pending_native_.reset();
     pending_guide_.reset();
     native_retry_at_.reset();
+    native_pad_cut_.reset();
     capture_position_ = 1U;
     promotion_end_position_ = 0U;
     coverage_generation_ = 0U;
     timeline_floor_qpc_ = 0U;
     current_pad_ = {};
+    current_chords_ = {};
     current_touch_ = input::touch_source::none;
     input_profile_ = {};
     touch_epoch_ = 0U;
@@ -437,6 +465,7 @@ void source_history_cursor::reset_progress() noexcept {
     initialized_ = false;
     promotion_pending_ = false;
     capture_position_exhausted_ = false;
+    native_promotion_cut_ = false;
 }
 
 } // namespace inputnext::gameinput_detail

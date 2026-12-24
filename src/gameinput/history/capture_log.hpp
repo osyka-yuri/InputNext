@@ -22,6 +22,7 @@ enum class capture_record_kind : std::uint8_t {
 struct capture_record final {
     capture_record_kind kind{capture_record_kind::pad};
     input::touch_source touch{input::touch_source::none};
+    bool projected{};
     std::uint64_t position{};
     history_sample sample{};
 };
@@ -68,7 +69,8 @@ public:
     // Returns the committed position, or zero if the log is closed or exhausted.
     [[nodiscard]] std::uint64_t append(capture_record_kind kind,
         const history_sample& sample,
-        input::touch_source touch = input::touch_source::none) noexcept;
+        input::touch_source touch = input::touch_source::none,
+        bool projected = false) noexcept;
     void exhaust() noexcept;
     void close() noexcept;
     [[nodiscard]] capture_read read(std::uint64_t position) const noexcept;

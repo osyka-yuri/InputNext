@@ -142,12 +142,17 @@ publication_outcome publication_source::on_callback(const reading_parts& parts,
     if (accept_pointer && outcome != publication_outcome::closed &&
         outcome != publication_outcome::revision_exhausted &&
         outcome != publication_outcome::epoch_exhausted) {
-        // A callback may contain only pointer contacts. Observe them after any discrete baseline.
+        // A callback may contain only pointer input. Observe it after any discrete baseline.
         pointer_observed = observe_pointer_locked(parts, intent);
     }
     publish_pointer_intent(intent, parts.observation_qpc);
     if (capture.pending) {
-        capture_accepted(parts, capture.pad, capture.guide, capture.touch, capture.seed);
+        capture_accepted(parts,
+            capture.pad,
+            capture.guide,
+            capture.touch,
+            capture.seed,
+            capture.projected_pad);
     }
     if (pointer_observed && outcome == publication_outcome::invalid) {
         return publication_outcome::partial_only;
@@ -163,7 +168,12 @@ publication_outcome publication_source::on_seed(seed_ticket ticket,
     const auto outcome = apply_locked(parts, ticket, true, system_input_ticket, capture);
     publish_pointer_intent({}, 0U);
     if (capture.pending) {
-        capture_accepted(parts, capture.pad, capture.guide, capture.touch, capture.seed);
+        capture_accepted(parts,
+            capture.pad,
+            capture.guide,
+            capture.touch,
+            capture.seed,
+            capture.projected_pad);
     }
     return outcome;
 }
@@ -179,12 +189,19 @@ bool publication_source::invalidate_touch_locked(input_fallback_reason reason,
     }
     auto candidate = touch_;
     const auto resolved = candidate.invalidate(input::touch_loss_reason::missing_click);
+    auto next_chords = chords_;
+    std::optional<gamepad_state> projected_pad;
     if (pad_known_ && resolved.source != touch_.snapshot().source) {
         const input::physical_frame physical{
             .pad = merge_state(pad_state_, guide_known_, guide_pressed_),
             .touch = resolved.source,
         };
-        const auto state = input::project(physical, history_.projection());
+        const auto& mappings = history_.projection();
+        const bool has_chords = !mappings.chords().empty();
+        if (has_chords) {
+            input::resolve_chords(physical, mappings, next_chords);
+        }
+        const auto state = input::project(physical, mappings, next_chords);
         const auto result = producer_.value_or(producer_binding{})
                                 .publish(input_update{
                                     .state = state,
@@ -197,8 +214,12 @@ bool publication_source::invalidate_touch_locked(input_fallback_reason reason,
             close_locked();
             return false;
         }
+        if (has_chords) {
+            projected_pad = state;
+        }
     }
     touch_ = candidate;
+    chords_ = next_chords;
     if (revoke_profile) {
         touch_enabled_ = false;
     }
@@ -208,7 +229,7 @@ bool publication_source::invalidate_touch_locked(input_fallback_reason reason,
         discrete_input_tracker_->invalidate_touch();
         publish_pointer_intent({}, 0U);
     }
-    history_.invalidate_touch(resolved, reason, revoke_profile);
+    history_.invalidate_touch(resolved, reason, revoke_profile, projected_pad);
     return true;
 }
 
@@ -333,15 +354,25 @@ publication_outcome publication_source::publish_selected(const reading_parts& pa
     if (accept_touch) {
         observe_remapped_touch(next_touch, parts, accept_pad);
     }
-    const bool capture_touch = accept_touch;
+    const bool coherent_click = accept_pad && accept_touch && has_coherent_click(parts);
+    const bool lost_chord_click = mappings.has_touch_chords() && touch_enabled_ &&
+                                  (accept_pad || accept_touch) && !coherent_click;
+    if (lost_chord_click && !next_touch.snapshot().awaiting_release) {
+        static_cast<void>(next_touch.invalidate(input::touch_loss_reason::missing_click));
+    }
+    const bool capture_touch = accept_touch || lost_chord_click;
     if (!pad_known_ && !accept_pad) {
         commit_lanes(parts, false, accept_guide);
         touch_ = next_touch;
+        if (lost_chord_click && discrete_input_tracker_ != nullptr) {
+            discrete_input_tracker_->invalidate_touch(parts);
+        }
         capture = {.pending = true,
             .pad = false,
             .guide = accept_guide,
             .touch = capture_touch,
-            .seed = is_seed};
+            .seed = is_seed,
+            .projected_pad = std::nullopt};
         return publication_outcome::partial_only;
     }
 
@@ -353,9 +384,16 @@ publication_outcome publication_source::publish_selected(const reading_parts& pa
     const input::physical_frame physical{
         .pad = merge_state(next_pad, next_guide_known, next_guide_pressed),
         .touch = resolved_touch.source,
+        .touch_known =
+            coherent_click && !resolved_touch.awaiting_release && !resolved_touch.epoch_exhausted,
     };
+    const bool has_chords = !mappings.chords().empty();
+    auto next_chords = chords_;
+    if (has_chords && (accept_pad || capture_touch)) {
+        input::resolve_chords(physical, mappings, next_chords);
+    }
     const input_update update{
-        .state = input::project(physical, mappings),
+        .state = input::project(physical, mappings, next_chords),
         .source_timestamp_us = parts.source_timestamp_us,
         .observation_qpc = parts.observation_qpc,
     };
@@ -366,16 +404,23 @@ publication_outcome publication_source::publish_selected(const reading_parts& pa
 
     commit_lanes(parts, accept_pad, accept_guide);
     touch_ = next_touch;
+    chords_ = next_chords;
     last_source_timestamp_us_ = parts.source_timestamp_us;
     last_observation_qpc_ = parts.observation_qpc;
     if (discrete_input_tracker_ != nullptr) {
-        commit_system_input(parts, accept_pad, accept_touch, is_seed, system_input_ticket);
+        commit_system_input(parts,
+            accept_pad,
+            accept_touch,
+            lost_chord_click,
+            is_seed,
+            system_input_ticket);
     }
     capture = {.pending = true,
         .pad = accept_pad,
         .guide = accept_guide,
         .touch = capture_touch,
-        .seed = is_seed};
+        .seed = is_seed,
+        .projected_pad = has_chords ? std::optional{update.state} : std::nullopt};
     return publication_outcome::published;
 }
 
@@ -383,7 +428,8 @@ void publication_source::capture_accepted(const reading_parts& parts,
     bool accept_pad,
     bool accept_guide,
     bool accept_touch,
-    bool is_seed) {
+    bool is_seed,
+    std::optional<gamepad_state> projected_pad) {
     auto accepted = parts;
     if (!accept_pad) {
         accepted.pad.reset();
@@ -411,9 +457,9 @@ void publication_source::capture_accepted(const reading_parts& parts,
         }
     }
     if (is_seed) {
-        history_.on_seed(accepted);
+        history_.on_seed(accepted, projected_pad);
     } else {
-        history_.on_callback(accepted);
+        history_.on_callback(accepted, projected_pad);
     }
 }
 

@@ -1,6 +1,7 @@
 add_executable(inputnext_publication_integration_tests
     source_tests.cpp
     system_input_tests.cpp
+    chord_tests.cpp
     pointer_tests.cpp
     gestures/motion_tests.cpp
     gestures/tap_tests.cpp

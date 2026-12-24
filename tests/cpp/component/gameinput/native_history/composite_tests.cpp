@@ -265,6 +265,15 @@ private:
     };
 }
 
+[[nodiscard]] input::program chord_program() {
+    input::program_builder builder;
+    static_cast<void>(builder.add_chord(
+        (std::uint32_t{1U} << static_cast<std::uint8_t>(input::source::dpad_up)) |
+            (std::uint32_t{1U} << static_cast<std::uint8_t>(input::source::left_shoulder)),
+        input::route{.kind = input::target_kind::button, .button = gamepad_button::east}));
+    return builder.build().value_or(input::program::identity());
+}
+
 [[nodiscard]] std::unique_ptr<native_history_cursor_impl> make_cursor(composite_history_api*& api,
     native_device_handle device,
     input::touch_snapshot context = {}) {
@@ -483,6 +492,80 @@ TEST_CASE("gameinput.native.composite_bootstrap_counts_reverse_and_forward_budge
         REQUIRE(api->at(index).references == 0U);
     }
     REQUIRE(api->invalid_release_count == 0U);
+}
+
+TEST_CASE("gameinput.native.chord_bootstrap_skips_pad_neutral_frames_with_a_held_click",
+    "[component][gameinput][native][history][chord][touch]") {
+    int device_object{};
+    composite_history_api* api{};
+    const auto cursor = make_cursor(api, native_device_handle{&device_object});
+    constexpr auto chord = static_cast<button_mask>(gamepad_button::dpad_up) |
+                           static_cast<button_mask>(gamepad_button::left_shoulder);
+    static_cast<void>(api->add(20U, gamepad_state{}, touch_reading(20U, false)));
+    static_cast<void>(api->add(21U, gamepad_state{}, touch_reading(21U, true)));
+    const auto current = api->add(22U, gamepad_state{.buttons = chord}, touch_reading(22U, false));
+    api->set_current(current);
+    api->clock_timestamp = 22U;
+    const auto mappings = chord_program();
+
+    const auto seed = cursor->start(mappings);
+
+    REQUIRE(seed.has_value());
+    CHECK(seed->bootstrap_anchor_timestamp_us == 20U);
+    CHECK(seed->bootstrap_transitions == 4U);
+    CHECK(seed->touch == input::touch_source::none);
+    CHECK(input::project({.pad = seed->baseline.state}, mappings, seed->chords).buttons ==
+          static_cast<button_mask>(gamepad_button::east));
+}
+
+TEST_CASE("gameinput.native.chord_bootstrap_shares_the_256_reverse_forward_budget",
+    "[component][gameinput][native][history][chord][failure]") {
+    const auto mappings = chord_program();
+    const auto dpad_up = static_cast<button_mask>(gamepad_button::dpad_up);
+    const auto shoulder = static_cast<button_mask>(gamepad_button::left_shoulder);
+
+    SECTION("the combined boundary succeeds at exactly 256 transitions") {
+        int device_object{};
+        composite_history_api* api{};
+        const auto cursor = make_cursor(api, native_device_handle{&device_object});
+        static_cast<void>(api->add(17U, gamepad_state{}, touch_reading(17U, false)));
+        for (std::size_t index = 0U; index < 128U; ++index) {
+            static_cast<void>(api->add(17U,
+                gamepad_state{.buttons = dpad_up | shoulder},
+                touch_reading(17U, false)));
+        }
+        api->set_current(api->size() - 1U);
+
+        const auto seed = cursor->start(mappings);
+
+        REQUIRE(seed.has_value());
+        CHECK(seed->bootstrap_transitions == 256U);
+        CHECK(api->at(api->size() - 1U).references == 1U);
+        CHECK(api->invalid_release_count == 0U);
+    }
+
+    SECTION("one more reverse and forward pair exhausts that same budget") {
+        int device_object{};
+        composite_history_api* api{};
+        const auto cursor = make_cursor(api, native_device_handle{&device_object});
+        static_cast<void>(api->add(17U, gamepad_state{}, touch_reading(17U, false)));
+        for (std::size_t index = 0U; index < 129U; ++index) {
+            static_cast<void>(api->add(17U,
+                gamepad_state{.buttons = dpad_up | shoulder},
+                touch_reading(17U, false)));
+        }
+        api->set_current(api->size() - 1U);
+
+        const auto seed = cursor->start(mappings);
+
+        REQUIRE_FALSE(seed.has_value());
+        CHECK(seed.error().input_reason == input_fallback_reason::bootstrap_budget);
+        CHECK(cursor->bootstrap_transitions() == 256U);
+        for (std::size_t index = 0U; index < api->size(); ++index) {
+            CHECK(api->at(index).references == 0U);
+        }
+        CHECK(api->invalid_release_count == 0U);
+    }
 }
 
 TEST_CASE("gameinput.native.composite_next_rejects_missing_click_but_keeps_optional_coordinates",

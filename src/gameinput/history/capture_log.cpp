@@ -40,7 +40,8 @@ bool history_capture_log::is_control(capture_record_kind kind) noexcept {
 
 std::uint64_t history_capture_log::append(capture_record_kind kind,
     const history_sample& sample,
-    input::touch_source touch) noexcept {
+    input::touch_source touch,
+    bool projected) noexcept {
     if (closed_ || exhausted_) {
         return 0U;
     }
@@ -56,8 +57,11 @@ std::uint64_t history_capture_log::append(capture_record_kind kind,
         ++size_;
     }
 
-    records_[slot] =
-        capture_record{.kind = kind, .touch = touch, .position = position, .sample = sample};
+    records_[slot] = capture_record{.kind = kind,
+        .touch = touch,
+        .projected = projected,
+        .position = position,
+        .sample = sample};
     tail_position_ = position;
     if (position == std::numeric_limits<std::uint64_t>::max()) {
         exhausted_ = true;

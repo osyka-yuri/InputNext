@@ -8,6 +8,8 @@
 #include <inputnext/gamepad_state.hpp>
 
 #include <array>
+#include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -27,6 +29,12 @@ namespace {
                                      : mappings.system_actions()[effect.first_action];
 }
 
+[[nodiscard]] system_action first_chord_action(const program& mappings, const std::size_t index) {
+    const auto& effect = mappings.chords()[index].effect;
+    return effect.action_count == 0U ? system_action{}
+                                     : mappings.system_actions()[effect.first_action];
+}
+
 } // namespace
 
 TEST_CASE("input.identity_projector_preserves_all_existing_fields", "[unit][input]") {
@@ -38,7 +46,7 @@ TEST_CASE("input.identity_projector_preserves_all_existing_fields", "[unit][inpu
         .left_trigger = 0.4F,
         .right_trigger = 0.9F,
     };
-    CHECK(project(physical_frame{.pad = state}, program::identity()) == state);
+    CHECK(project(physical_frame{.pad = state}, program::identity(), {}) == state);
 }
 
 TEST_CASE("input.projector_applies_simultaneous_routes_without_cascading", "[unit][input]") {
@@ -58,14 +66,14 @@ TEST_CASE("input.projector_applies_simultaneous_routes_without_cascading", "[uni
     frame.pad.buttons = static_cast<button_mask>(gamepad_button::south) |
                         static_cast<button_mask>(gamepad_button::guide);
     frame.pad.left_stick = {.x = 0.3F, .y = -0.4F};
-    auto state = project(frame, compiled);
+    auto state = project(frame, compiled, {});
     CHECK((state.buttons & static_cast<button_mask>(gamepad_button::east)) != 0U);
     CHECK((state.buttons & static_cast<button_mask>(gamepad_button::south)) == 0U);
     CHECK((state.buttons & static_cast<button_mask>(gamepad_button::guide)) != 0U);
     CHECK(state.left_stick == frame.pad.left_stick);
 
     frame.pad.buttons |= static_cast<button_mask>(gamepad_button::east);
-    state = project(frame, compiled);
+    state = project(frame, compiled, {});
     CHECK((state.buttons & static_cast<button_mask>(gamepad_button::south)) != 0U);
     CHECK((state.buttons & static_cast<button_mask>(gamepad_button::east)) != 0U);
 }
@@ -91,14 +99,14 @@ TEST_CASE("input.projector_merges_sources_and_projects_trigger_values", "[unit][
     frame.pad.buttons = static_cast<button_mask>(gamepad_button::south);
     frame.pad.left_trigger = 0.69F;
     frame.pad.right_trigger = 0.85F;
-    auto state = project(frame, compiled);
+    auto state = project(frame, compiled, {});
     CHECK((state.buttons & static_cast<button_mask>(gamepad_button::view)) != 0U);
     CHECK((state.buttons & static_cast<button_mask>(gamepad_button::menu)) == 0U);
     CHECK(state.left_trigger == 0.85F);
 
     frame.pad.buttons = static_cast<button_mask>(gamepad_button::left_shoulder);
     frame.pad.left_trigger = 0.7F;
-    state = project(frame, compiled);
+    state = project(frame, compiled, {});
     CHECK((state.buttons & static_cast<button_mask>(gamepad_button::view)) != 0U);
     CHECK((state.buttons & static_cast<button_mask>(gamepad_button::menu)) != 0U);
 }
@@ -125,7 +133,7 @@ TEST_CASE("input.one_rule_can_project_gamepad_outputs_and_ordered_system_actions
     CHECK(mappings.rule_for(source::face_bottom).virtual_triggers != 0U);
 
     const physical_frame frame{.pad = {.buttons = static_cast<button_mask>(gamepad_button::south)}};
-    const auto projected = project(frame, mappings);
+    const auto projected = project(frame, mappings, {});
     CHECK((projected.buttons & static_cast<button_mask>(gamepad_button::east)) != 0U);
     CHECK((projected.buttons & static_cast<button_mask>(gamepad_button::south)) == 0U);
     CHECK(projected.right_trigger == 1.0F);
@@ -147,12 +155,12 @@ TEST_CASE("input.projector_routes_buttons_to_binary_trigger_values", "[unit][inp
     physical_frame frame;
     frame.pad.buttons = static_cast<button_mask>(gamepad_button::south);
     frame.pad.right_trigger = 0.25F;
-    auto state = project(frame, compiled);
+    auto state = project(frame, compiled, {});
     CHECK(state.right_trigger == 1.0F);
     CHECK(state.left_trigger == 0.25F);
 
     frame.pad.buttons = 0U;
-    state = project(frame, compiled);
+    state = project(frame, compiled, {});
     CHECK(state.right_trigger == 0.0F);
 }
 
@@ -162,19 +170,19 @@ TEST_CASE("input.default_touch_routes_are_independent_physical_sources", "[unit]
     physical_frame frame;
     frame.pad.buttons = static_cast<button_mask>(gamepad_button::view);
     frame.touch = touch_source::left;
-    const auto state = project(frame, mappings);
+    const auto state = project(frame, mappings, {});
     CHECK((state.buttons & static_cast<button_mask>(gamepad_button::view)) != 0U);
 
     frame.pad.buttons = 0U;
     frame.touch = touch_source::left;
-    CHECK(
-        (project(frame, mappings).buttons & static_cast<button_mask>(gamepad_button::view)) != 0U);
+    CHECK((project(frame, mappings, {}).buttons & static_cast<button_mask>(gamepad_button::view)) !=
+          0U);
     frame.touch = touch_source::right;
-    CHECK(
-        (project(frame, mappings).buttons & static_cast<button_mask>(gamepad_button::menu)) != 0U);
+    CHECK((project(frame, mappings, {}).buttons & static_cast<button_mask>(gamepad_button::menu)) !=
+          0U);
     frame.touch = touch_source::fallback;
-    CHECK(
-        (project(frame, mappings).buttons & static_cast<button_mask>(gamepad_button::view)) != 0U);
+    CHECK((project(frame, mappings, {}).buttons & static_cast<button_mask>(gamepad_button::view)) !=
+          0U);
     CHECK(program::identity().is_identity());
 }
 
@@ -242,7 +250,7 @@ TEST_CASE("input.keyboard_system_routes_consume_only_their_physical_contribution
                         static_cast<button_mask>(gamepad_button::guide);
     frame.pad.left_trigger = 0.75F;
     frame.pad.right_trigger = 0.3F;
-    auto state = project(frame, compiled);
+    auto state = project(frame, compiled, {});
     CHECK(state.buttons == (static_cast<button_mask>(gamepad_button::east) |
                                static_cast<button_mask>(gamepad_button::guide)));
     CHECK(state.left_trigger == 0.0F);
@@ -252,7 +260,7 @@ TEST_CASE("input.keyboard_system_routes_consume_only_their_physical_contribution
 
     frame.pad.buttons &= ~static_cast<button_mask>(gamepad_button::south);
     frame.pad.left_trigger = 0.74F;
-    state = project(frame, compiled);
+    state = project(frame, compiled, {});
     CHECK(state.buttons == (static_cast<button_mask>(gamepad_button::east) |
                                static_cast<button_mask>(gamepad_button::guide)));
     CHECK_FALSE(system_source_active(frame, source::face_bottom, compiled));
@@ -313,7 +321,7 @@ TEST_CASE("input.mouse_routes_consume_their_physical_contribution", "[unit][inpu
                         static_cast<button_mask>(gamepad_button::east) |
                         static_cast<button_mask>(gamepad_button::guide);
     frame.pad.left_trigger = 0.75F;
-    const auto state = project(frame, compiled);
+    const auto state = project(frame, compiled, {});
     CHECK(state.buttons == (static_cast<button_mask>(gamepad_button::east) |
                                static_cast<button_mask>(gamepad_button::guide)));
     CHECK(state.left_trigger == 0.0F);
@@ -364,6 +372,248 @@ TEST_CASE("input.keyboard_route_validation_rejects_noncanonical_codes_and_thresh
         CHECK_FALSE(builder.set(input, destination));
         CHECK_FALSE(builder.build().has_value());
     }
+}
+
+TEST_CASE("input.chords_choose_longest_rules_and_rearm_each_loser_independently", "[unit][input]") {
+    constexpr auto bit = [](const source input) {
+        return std::uint32_t{1U} << static_cast<std::uint32_t>(input);
+    };
+    constexpr auto pad_bit = [](const gamepad_button button) {
+        return static_cast<button_mask>(button);
+    };
+    program_builder builder{program::identity()};
+    REQUIRE(builder.add_chord(bit(source::left_shoulder) | bit(source::dpad_up) |
+                                  bit(source::right_shoulder),
+        route{.kind = target_kind::keyboard, .key = 0x40U}));
+    REQUIRE(builder.add_chord(bit(source::left_shoulder) | bit(source::dpad_up),
+        route{.kind = target_kind::keyboard, .key = 0x3fU}));
+    REQUIRE(builder.add_chord(bit(source::right_stick_click) | bit(source::face_bottom),
+        route{.kind = target_kind::keyboard, .key = 0x41U}));
+    const auto mappings = builder.build();
+    if (!mappings.has_value()) {
+        FAIL("The remaps compile");
+        return;
+    }
+    const auto& compiled = *mappings;
+    REQUIRE(compiled.chords().size() == 3U);
+    CHECK(std::popcount(compiled.chords()[0U].members) == 3);
+    CHECK(compiled.chords()[0U].effect.system_binding_id == 0U);
+    CHECK(compiled.chords()[1U].effect.system_binding_id == 1U);
+    CHECK(compiled.chords()[2U].effect.system_binding_id == 2U);
+
+    chord_state state;
+    physical_frame frame;
+    frame.pad.buttons = pad_bit(gamepad_button::left_shoulder) | pad_bit(gamepad_button::dpad_up) |
+                        pad_bit(gamepad_button::right_shoulder) |
+                        pad_bit(gamepad_button::right_stick) | pad_bit(gamepad_button::south);
+    resolve_chords(frame, compiled, state);
+    CHECK(state.system_active == ((std::uint64_t{1U} << 0U) | (std::uint64_t{1U} << 2U)));
+
+    frame.pad.buttons &= ~pad_bit(gamepad_button::right_shoulder);
+    resolve_chords(frame, compiled, state);
+    CHECK(state.system_active == (std::uint64_t{1U} << 2U));
+    CHECK((state.suppressed & (bit(source::left_shoulder) | bit(source::dpad_up))) ==
+          (bit(source::left_shoulder) | bit(source::dpad_up)));
+    const auto projected = project(frame, compiled, state);
+    CHECK((projected.buttons & static_cast<button_mask>(gamepad_button::south)) == 0U);
+    CHECK((projected.buttons & static_cast<button_mask>(gamepad_button::left_shoulder)) == 0U);
+
+    frame.pad.buttons &= ~pad_bit(gamepad_button::dpad_up);
+    resolve_chords(frame, compiled, state);
+    CHECK(state.system_active == (std::uint64_t{1U} << 2U));
+    CHECK((state.suppressed & bit(source::left_shoulder)) != 0U);
+    frame.pad.buttons |= pad_bit(gamepad_button::dpad_up);
+    resolve_chords(frame, compiled, state);
+    CHECK(state.system_active == ((std::uint64_t{1U} << 1U) | (std::uint64_t{1U} << 2U)));
+}
+
+TEST_CASE("input.chords_resolve_equal_size_overlaps_by_declaration_order", "[unit][input]") {
+    constexpr auto bit = [](const source input) {
+        return std::uint32_t{1U} << static_cast<std::uint32_t>(input);
+    };
+    program_builder builder{program::identity()};
+    REQUIRE(builder.add_chord(bit(source::left_shoulder) | bit(source::dpad_up),
+        route{.kind = target_kind::keyboard, .key = 0x3fU}));
+    REQUIRE(builder.add_chord(bit(source::left_shoulder) | bit(source::dpad_left),
+        route{.kind = target_kind::keyboard, .key = 0x40U}));
+    const auto mappings = builder.build();
+    if (!mappings.has_value()) {
+        FAIL("The remaps compile");
+        return;
+    }
+    const auto& compiled = *mappings;
+    REQUIRE(first_chord_action(compiled, 0U).value == 0x3fU);
+    REQUIRE(first_chord_action(compiled, 1U).value == 0x40U);
+
+    physical_frame frame;
+    frame.pad.buttons = static_cast<button_mask>(gamepad_button::left_shoulder) |
+                        static_cast<button_mask>(gamepad_button::dpad_up) |
+                        static_cast<button_mask>(gamepad_button::dpad_left);
+    chord_state state;
+    resolve_chords(frame, compiled, state);
+    CHECK(state.system_active == 1U);
+
+    frame.pad.buttons &= ~static_cast<button_mask>(gamepad_button::dpad_up);
+    resolve_chords(frame, compiled, state);
+    CHECK(state.system_active == 0U);
+}
+
+TEST_CASE("input.unknown_touch_drops_a_chord_and_requires_a_coherent_rearm", "[unit][input]") {
+    constexpr auto bit = [](const source input) {
+        return std::uint32_t{1U} << static_cast<std::uint32_t>(input);
+    };
+    program_builder builder{program::identity()};
+    REQUIRE(builder.add_chord(bit(source::left_shoulder) | bit(source::touch_left),
+        route{.kind = target_kind::keyboard, .key = 0x3fU}));
+    const auto mappings = builder.build();
+    if (!mappings.has_value()) {
+        FAIL("The remaps compile");
+        return;
+    }
+    const auto& compiled = *mappings;
+
+    chord_state state;
+    physical_frame frame{
+        .pad = {.buttons = static_cast<button_mask>(gamepad_button::left_shoulder)},
+        .touch = touch_source::left,
+        .touch_known = true};
+    resolve_chords(frame, compiled, state);
+    CHECK(state.system_active == 1U);
+
+    frame.touch_known = false;
+    frame.touch = touch_source::none;
+    resolve_chords(frame, compiled, state);
+    CHECK(state.system_active == 0U);
+
+    frame.pad.buttons = 0U;
+    resolve_chords(frame, compiled, state);
+    frame.pad.buttons = static_cast<button_mask>(gamepad_button::left_shoulder);
+    resolve_chords(frame, compiled, state);
+    frame.touch_known = true;
+    frame.touch = touch_source::left;
+    resolve_chords(frame, compiled, state);
+    CHECK(state.system_active == 0U);
+
+    frame.touch = touch_source::none;
+    resolve_chords(frame, compiled, state);
+    frame.touch = touch_source::left;
+    resolve_chords(frame, compiled, state);
+    CHECK(state.system_active == 1U);
+}
+
+TEST_CASE("input.chords_that_lose_on_their_first_complete_frame_wait_for_their_own_break",
+    "[unit][input]") {
+    constexpr auto bit = [](const source input) {
+        return std::uint32_t{1U} << static_cast<std::uint32_t>(input);
+    };
+    constexpr auto pad_bit = [](const gamepad_button button) {
+        return static_cast<button_mask>(button);
+    };
+    program_builder builder{program::identity()};
+    REQUIRE(builder.add_chord(bit(source::left_shoulder) | bit(source::dpad_up) |
+                                  bit(source::right_shoulder),
+        route{.kind = target_kind::keyboard, .key = 0x40U}));
+    REQUIRE(builder.add_chord(bit(source::left_shoulder) | bit(source::dpad_up),
+        route{.kind = target_kind::keyboard, .key = 0x3fU}));
+    const auto mappings = builder.build();
+    REQUIRE(mappings.has_value());
+
+    chord_state state;
+    physical_frame frame;
+    frame.pad.buttons = pad_bit(gamepad_button::left_shoulder) | pad_bit(gamepad_button::dpad_up) |
+                        pad_bit(gamepad_button::right_shoulder);
+    resolve_chords(frame, required_value(mappings), state);
+    CHECK(state.system_active == (std::uint64_t{1U} << 0U));
+
+    frame.pad.buttons &= ~pad_bit(gamepad_button::right_shoulder);
+    resolve_chords(frame, required_value(mappings), state);
+    CHECK(state.system_active == 0U);
+    frame.pad.buttons &= ~pad_bit(gamepad_button::dpad_up);
+    resolve_chords(frame, required_value(mappings), state);
+    CHECK(state.system_active == 0U);
+    frame.pad.buttons |= pad_bit(gamepad_button::dpad_up);
+    resolve_chords(frame, required_value(mappings), state);
+    CHECK(state.system_active == (std::uint64_t{1U} << 1U));
+}
+
+TEST_CASE("input.chord_trigger_threshold_uses_the_single_trigger_comparison_without_hysteresis",
+    "[unit][input]") {
+    const auto just_below = std::nextafter(0.5F, 0.0F);
+    const auto just_above = std::nextafter(0.5F, 1.0F);
+    constexpr auto bit = [](const source input) {
+        return std::uint32_t{1U} << static_cast<std::uint32_t>(input);
+    };
+    for (const auto threshold : std::array{0.5, 0.5 + 1.0e-9}) {
+        const route target{.kind = target_kind::keyboard, .threshold = threshold, .key = 0x3fU};
+        program_builder builder{program::identity()};
+        REQUIRE(builder.set(source::left_trigger, target));
+        REQUIRE(builder.set(source::right_trigger, target));
+        REQUIRE(builder.add_chord(bit(source::left_trigger) | bit(source::right_trigger), target));
+        const auto mappings = builder.build();
+        REQUIRE(mappings.has_value());
+        const auto& compiled = required_value(mappings);
+        const std::array readings{std::pair{just_below, false},
+            std::pair{0.5F, threshold == 0.5},
+            std::pair{just_above, true},
+            std::pair{just_below, false},
+            std::pair{just_above, true}};
+        for (const auto trigger : std::array{source::left_trigger, source::right_trigger}) {
+            chord_state state;
+            physical_frame frame{.pad = {.left_trigger = just_above, .right_trigger = just_above}};
+            auto& travel =
+                trigger == source::left_trigger ? frame.pad.left_trigger : frame.pad.right_trigger;
+            for (const auto& [value, active] : readings) {
+                travel = value;
+                CHECK(system_source_active(frame, trigger, compiled) == active);
+                resolve_chords(frame, compiled, state);
+                CHECK((state.system_active != 0U) == active);
+            }
+        }
+    }
+}
+
+TEST_CASE("input.builder_enforces_the_final_system_binding_capacity", "[unit][input][limits]") {
+    constexpr auto button_count = static_cast<std::size_t>(source::left_trigger);
+    std::array<std::uint32_t, 65U> members{};
+    std::size_t count{};
+    for (std::size_t first = 0U; first < button_count && count < members.size(); ++first) {
+        for (std::size_t second = first + 1U; second < button_count && count < members.size();
+            ++second) {
+            members[count++] = (std::uint32_t{1U} << first) | (std::uint32_t{1U} << second);
+        }
+    }
+    REQUIRE(count == members.size());
+
+    program_builder at_capacity{program::identity()};
+    for (std::size_t index = 0U; index < system_binding_capacity; ++index) {
+        REQUIRE(at_capacity.add_chord(members[index],
+            route{.kind = target_kind::keyboard, .key = 0x3fU}));
+    }
+    REQUIRE(at_capacity.add_chord(
+        (std::uint32_t{1U} << static_cast<std::uint32_t>(source::face_bottom)) |
+            (std::uint32_t{1U} << static_cast<std::uint32_t>(source::face_top)),
+        route{.kind = target_kind::button, .button = gamepad_button::east}));
+    const auto compiled = at_capacity.build();
+    REQUIRE(compiled.has_value());
+    const auto& mappings = required_value(compiled);
+    CHECK(mappings.system_bindings().size() == system_binding_capacity);
+    CHECK(mappings.chords()[system_binding_capacity - 1U].effect.system_binding_id ==
+          system_binding_capacity - 1U);
+    const physical_frame frame{
+        .pad = {.buttons = static_cast<button_mask>(gamepad_button::south) |
+                           static_cast<button_mask>(gamepad_button::north)},
+    };
+    chord_state chords;
+    resolve_chords(frame, mappings, chords);
+    CHECK(
+        project(frame, mappings, chords).buttons == static_cast<button_mask>(gamepad_button::east));
+
+    const auto over_capacity = std::make_unique<program_builder>();
+    for (std::size_t index = 0U; index <= system_binding_capacity; ++index) {
+        REQUIRE(over_capacity->add_chord(members[index],
+            route{.kind = target_kind::keyboard, .key = 0x3fU}));
+    }
+    CHECK_FALSE(over_capacity->build().has_value());
 }
 
 TEST_CASE("input.builder_stores_flat_actions_up_to_the_independent_action_limit",

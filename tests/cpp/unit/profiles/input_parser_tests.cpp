@@ -105,7 +105,7 @@ remap = [
         project(profile, static_cast<button_mask>(gamepad_button::right_shoulder)).right_trigger ==
         1.0F);
     const physical_frame right_trigger_press{.pad = {.right_trigger = 0.5F}};
-    CHECK(inputnext::input::project(right_trigger_press, profile.settings.input).buttons ==
+    CHECK(inputnext::input::project(right_trigger_press, profile.settings.input, {}).buttons ==
           static_cast<button_mask>(gamepad_button::right_shoulder));
 }
 
@@ -213,9 +213,7 @@ TEST_CASE("profiles.input_rejects_invalid_explicit_rules_atomically", "[unit][pr
         "{ to = 'circle' }",
         "{ from = 'square' }",
         "{ from = 1, to = 'circle' }",
-        "{ from = ['left_shoulder', 'dpad_up'], to = 'circle' }",
         "{ from = 'square', to = true }",
-        "{ from = 'square', to = ['left_ctrl', { key = 'f5' }] }",
         "{ from = 'disabled', to = 'circle' }",
         "{ from = 'square', to = 'touchpad_left' }",
         "{ from = 'square', to = 'circle', extra = true }",

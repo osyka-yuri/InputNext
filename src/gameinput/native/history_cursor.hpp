@@ -4,6 +4,7 @@
 #include "gameinput/input_profile.hpp"
 #include "history.hpp"
 #include "history_api.hpp"
+#include "input/program.hpp"
 #include "input/touch_resolver.hpp"
 #include "port.hpp"
 
@@ -28,6 +29,8 @@ public:
     native_history_cursor_impl& operator=(native_history_cursor_impl&&) = delete;
 
     [[nodiscard]] native_result<native_history_seed> start() noexcept override;
+    [[nodiscard]] native_result<native_history_seed> start(
+        const input::program& mappings) noexcept override;
     [[nodiscard]] native_history_step next() noexcept override;
     [[nodiscard]] std::uint32_t bootstrap_transitions() const noexcept override;
 
@@ -59,13 +62,14 @@ private:
     };
 
     [[nodiscard]] native_history_step failure_step(native_history_read read) noexcept;
-    [[nodiscard]] native_result<void> restore_start_state(const reading_sample& current) noexcept;
+    [[nodiscard]] native_result<std::uint64_t> restore_start_state(
+        const reading_sample& current) noexcept;
     [[nodiscard]] native_result<reading_sample> find_released_reset(const reading_sample& current,
         std::optional<std::uint64_t> first_accepted_timestamp) noexcept;
-    [[nodiscard]] static bool is_reset_frame(const native_history_frame& frame,
+    [[nodiscard]] bool is_reset_frame(const native_history_frame& frame,
         std::uint64_t timestamp,
-        std::optional<std::uint64_t> first_accepted_timestamp) noexcept;
-    [[nodiscard]] native_result<void> replay_from_reset(reading_sample anchor,
+        std::optional<std::uint64_t> first_accepted_timestamp) const noexcept;
+    [[nodiscard]] native_result<std::uint64_t> replay_from_reset(reading_sample anchor,
         const reading_sample& current) noexcept;
     [[nodiscard]] native_result<native_history_seed> start_current() noexcept;
     [[nodiscard]] native_result<reading_sample> read_current(bool composite) noexcept;
@@ -85,6 +89,8 @@ private:
     native_input_profile profile_{};
     input::touch_snapshot touch_context_{};
     input::touch_resolver touch_resolver_{};
+    input::program chord_mappings_{input::program::identity()};
+    input::chord_state chord_state_{};
     reading_reference reference_;
     history_clock_anchor anchor_{};
     std::uint64_t last_observed_timestamp_us_{};

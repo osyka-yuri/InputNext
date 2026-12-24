@@ -41,8 +41,12 @@ public:
     void seed(system_input_seed_ticket ticket,
         const reading_parts& parts,
         bool accept_pad,
-        bool accept_touch) noexcept;
-    void observe(const reading_parts& parts, bool accept_pad, bool accept_touch) noexcept;
+        bool accept_touch,
+        const input::chord_state* committed = nullptr) noexcept;
+    void observe(const reading_parts& parts,
+        bool accept_pad,
+        bool accept_touch,
+        const input::chord_state& committed) noexcept;
     void invalidate_touch() noexcept;
     void invalidate_touch(const reading_parts& parts) noexcept;
     [[nodiscard]] std::optional<system_input::frame> take_pending_observation() noexcept;
@@ -52,13 +56,14 @@ private:
     [[nodiscard]] bool has_touch_system_routes() const noexcept;
     [[nodiscard]] input::physical_frame physical() const noexcept;
     [[nodiscard]] bool source_is_active(input::source source) const noexcept;
-    [[nodiscard]] std::uint64_t active_mask() const noexcept;
+    [[nodiscard]] std::uint64_t active_mask(std::uint32_t suppressed) const noexcept;
     [[nodiscard]] bool advance_sequence() noexcept;
     [[nodiscard]] bool
     begin_observation(const reading_parts& parts, bool accept_pad, bool accept_touch) noexcept;
     void establish_baseline(std::uint64_t observation_qpc) noexcept;
     void update_pad(const gamepad_state& state, std::uint64_t timestamp) noexcept;
-    void update_activity(std::uint64_t observation_qpc) noexcept;
+    void update_activity(std::uint64_t observation_qpc,
+        const input::chord_state& committed) noexcept;
     void update_touch(const reading_parts& parts, bool accept_pad, bool accept_touch) noexcept;
     void arm_released_sources() noexcept;
     void clear_touch_state() noexcept;
@@ -83,12 +88,14 @@ private:
     std::uint64_t sequence_{};
     std::uint64_t last_pad_timestamp_{};
     std::uint64_t last_touch_timestamp_{};
+    std::uint64_t armed_chords_{};
     std::uint64_t active_{};
     std::optional<system_input::frame> pending_observation_;
     bool pad_known_{};
     bool gesture_modifiers_valid_{};
     bool baseline_established_{};
     bool touch_group_armed_{};
+    bool touch_known_{};
     bool touch_lost_sent_{};
 };
 

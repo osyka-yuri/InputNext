@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <utility>
 
 namespace inputnext::gameinput_detail {
@@ -85,7 +86,8 @@ void history_capture::update_touch(const input::touch_snapshot& touch) noexcept 
 
 void history_capture::invalidate_touch(const input::touch_snapshot& touch,
     input_fallback_reason reason,
-    bool revoke_profile) noexcept {
+    bool revoke_profile,
+    std::optional<gamepad_state> projected_pad) noexcept {
     std::scoped_lock lock{mutex_};
     if (closed_) {
         return;
@@ -98,6 +100,15 @@ void history_capture::invalidate_touch(const input::touch_snapshot& touch,
         diagnostics_.profile = input_profile_;
     }
     record_reason(reason);
+    if (!mappings_.chords().empty() && projected_pad.has_value() &&
+        is_valid_gamepad_state(*projected_pad)) {
+        auto frame = projected_frame_.value_or(history_sample{
+            .source_timestamp_us = pad_timestamp_us_,
+            .effective_qpc = pad_qpc_,
+        });
+        frame.state = *projected_pad;
+        projected_frame_ = frame;
+    }
     update_touch(touch);
 }
 
@@ -107,17 +118,44 @@ void history_capture::append(capture_record_kind kind,
     bool guide_pressed,
     std::uint64_t source_timestamp_us,
     std::uint64_t qpc) noexcept {
+    const auto& state = projected_frame_.has_value() ? projected_frame_->state : pad;
     const auto sample = history_sample{
-        .state = merge_guide(pad, guide_known, guide_pressed),
+        .state = merge_guide(state, guide_known, guide_pressed),
         .source_timestamp_us = source_timestamp_us,
         .effective_qpc = qpc,
         .guide_known = guide_known,
     };
-    static_cast<void>(log_.append(kind, sample, touch_.source));
+    const auto position = log_.append(kind, sample, touch_.source, projected_frame_.has_value());
+    if (position == 0U) {
+        return;
+    }
+    const auto cut = capture_boundary{
+        .position = position,
+        .source_timestamp_us = source_timestamp_us,
+    };
+    if (kind == capture_record_kind::fallback_cut) {
+        last_pad_cut_ = cut;
+    } else if (kind == capture_record_kind::touch_cut) {
+        last_touch_cut_ = cut;
+    }
 }
 
 void history_capture::refresh_fallback_baseline(std::uint64_t source_timestamp_us,
     std::uint64_t qpc) noexcept {
+    if (!mappings_.chords().empty()) {
+        if (!projected_frame_.has_value() || projected_frame_->effective_qpc == 0U) {
+            fallback_baseline_.reset();
+            return;
+        }
+        const bool known_guide = guide_fact_.has_value() && guide_fresh_;
+        fallback_baseline_ = history_sample{
+            .state = merge_guide(projected_frame_->state, known_guide, guide_pressed_),
+            .source_timestamp_us = projected_frame_->source_timestamp_us,
+            .effective_qpc = projected_frame_->effective_qpc,
+            .guide_known = known_guide,
+        };
+        return;
+    }
     if (!pad_known_) {
         fallback_baseline_.reset();
         return;
@@ -155,6 +193,12 @@ void history_capture::update_pad(const reading_parts& accepted, bool fallback_cu
         return;
     }
 
+    if (!pad_known_ && !mappings_.chords().empty()) {
+        first_pad_ = capture_boundary{
+            .position = log_.next_position(),
+            .source_timestamp_us = accepted.source_timestamp_us,
+        };
+    }
     const bool changed =
         !pad_known_ || pad_ != *accepted.pad || pad_timestamp_us_ != accepted.source_timestamp_us;
     pad_ = *accepted.pad;
@@ -223,11 +267,32 @@ void history_capture::update_guide_seed(const reading_parts& accepted) noexcept 
     refresh_fallback_baseline(accepted.source_timestamp_us, accepted.observation_qpc);
 }
 
-void history_capture::on_callback(const reading_parts& accepted) noexcept {
+void history_capture::update_projection(const reading_parts& accepted,
+    const std::optional<gamepad_state>& projected_pad) noexcept {
+    if (mappings_.chords().empty()) {
+        return;
+    }
+    if (!projected_pad.has_value() || !is_valid_gamepad_state(*projected_pad)) {
+        // This position has no projection. An earlier frame cannot stand in for it.
+        projected_frame_.reset();
+        fallback_baseline_.reset();
+        return;
+    }
+    projected_frame_ = history_sample{
+        .state = *projected_pad,
+        .source_timestamp_us = accepted.source_timestamp_us,
+        .effective_qpc = accepted.observation_qpc,
+    };
+}
+
+void history_capture::on_callback(const reading_parts& accepted,
+    std::optional<gamepad_state> projected_pad) noexcept {
     std::scoped_lock lock{mutex_};
     if (closed_ || log_.exhausted() || accepted.observation_qpc == 0U) {
         return;
     }
+
+    update_projection(accepted, projected_pad);
 
     const bool has_pad = accepted.pad.has_value() && is_valid_gamepad_state(*accepted.pad);
     const auto old_touch = touch_.source;
@@ -252,11 +317,14 @@ void history_capture::on_callback(const reading_parts& accepted) noexcept {
     }
 }
 
-void history_capture::on_seed(const reading_parts& accepted) noexcept {
+void history_capture::on_seed(const reading_parts& accepted,
+    std::optional<gamepad_state> projected_pad) noexcept {
     std::scoped_lock lock{mutex_};
     if (closed_ || log_.exhausted() || accepted.observation_qpc == 0U) {
         return;
     }
+
+    update_projection(accepted, projected_pad);
 
     if (accepted.pad.has_value() && is_valid_gamepad_state(*accepted.pad)) {
         update_pad(accepted, true);
@@ -318,6 +386,9 @@ capture_snapshot history_capture::snapshot() const noexcept {
     std::scoped_lock lock{mutex_};
     return capture_snapshot{
         .fallback_baseline = fallback_baseline_,
+        .first_pad = first_pad_,
+        .last_pad_cut = last_pad_cut_,
+        .last_touch_cut = last_touch_cut_,
         .guide_fact = guide_fact_,
         .next_position = log_.next_position(),
         .oldest_position = log_.oldest_position(),

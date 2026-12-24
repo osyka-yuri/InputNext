@@ -20,4 +20,10 @@ struct reading_parts final {
     std::optional<input::touch_snapshot> resolved_touch = std::nullopt;
 };
 
+[[nodiscard]] inline bool has_coherent_click(const reading_parts& parts) noexcept {
+    return parts.touch.has_value() &&
+           parts.touch->click_status == input::observation_status::observed &&
+           parts.touch->same_reading && parts.touch->source_timestamp == parts.source_timestamp_us;
+}
+
 } // namespace inputnext::gameinput_detail

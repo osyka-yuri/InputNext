@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 using namespace inputnext;
@@ -63,7 +64,7 @@ remap = [
                         static_cast<button_mask>(gamepad_button::guide);
     frame.pad.right_trigger = 0.75F;
     frame.touch = touch_source::left;
-    const auto state = inputnext::input::project(frame, mappings);
+    const auto state = inputnext::input::project(frame, mappings, {});
     CHECK(state.buttons == (static_cast<button_mask>(gamepad_button::east) |
                                static_cast<button_mask>(gamepad_button::guide)));
     CHECK(state.right_trigger == 0.0F);
@@ -74,6 +75,106 @@ remap = [
 
     frame.pad.right_trigger = 0.74F;
     CHECK(!system_source_active(frame, source::right_trigger, mappings));
+}
+
+TEST_CASE("profiles.input_compiles_multiple_actions_as_one_ordered_binding", "[unit][profiles]") {
+    const auto parsed = parse_profile(R"(
+[input]
+layout = "xbox"
+remap = [
+    { from = ["lb", "dpad_up"], to = [{ key = "left_ctrl" }, { key = "f5" }] },
+    { from = "face_bottom", to = ["face_top", { mouse_button = "left" }] },
+    { from = "swipe_left", to = [{ key = "q" }, { mouse_wheel = "up" }] },
+]
+)");
+    REQUIRE(parsed.has_value());
+    REQUIRE(parsed->diagnostics.empty());
+    const auto& mappings = parsed->settings.input;
+    REQUIRE(mappings.chords().size() == 1U);
+    REQUIRE(mappings.system_bindings().size() == 3U);
+    REQUIRE(mappings.system_actions().size() == 5U);
+
+    const auto chord_binding_id =
+        mappings.chords()[0U].effect.system_binding_id.value_or(system_binding_capacity);
+    REQUIRE(chord_binding_id < mappings.system_bindings().size());
+    const auto& chord_descriptor = mappings.system_bindings()[chord_binding_id];
+    CHECK(chord_descriptor.kind == system_binding_kind::physical);
+    CHECK_FALSE(chord_descriptor.touch_dependent);
+    CHECK(chord_descriptor.count == 2U);
+    CHECK(mappings.system_actions()[chord_descriptor.first].kind == system_action_kind::key);
+    CHECK(mappings.system_actions()[chord_descriptor.first].value == 0x1dU);
+    CHECK(mappings.system_actions()[chord_descriptor.first + 1U].kind == system_action_kind::key);
+    CHECK(mappings.system_actions()[chord_descriptor.first + 1U].value == 0x3fU);
+
+    const auto& singleton = mappings.rule_for(source::face_bottom);
+    CHECK(singleton.virtual_buttons == static_cast<button_mask>(gamepad_button::north));
+    REQUIRE(singleton.system_binding_id == 1U);
+    const auto& singleton_descriptor = mappings.system_bindings()[1U];
+    CHECK(singleton_descriptor.count == 1U);
+    CHECK(mappings.system_actions()[singleton_descriptor.first].kind == system_action_kind::mouse);
+    CHECK(mappings.system_actions()[singleton_descriptor.first].value ==
+          static_cast<std::uint16_t>(mouse_button::left));
+
+    const auto gesture_id = mappings.system_binding_id(source::swipe_left).value_or(64U);
+    REQUIRE(gesture_id == 2U);
+    const auto& gesture = mappings.system_bindings()[gesture_id];
+    CHECK(gesture.kind == system_binding_kind::swipe_left);
+    CHECK_FALSE(gesture.touch_dependent);
+    CHECK(gesture.count == 2U);
+}
+
+TEST_CASE("profiles.input_scalar_and_single_action_array_have_identical_compiled_rules",
+    "[unit][profiles]") {
+    const auto disabled = GENERATE(false, true);
+    const auto scalar = parse_profile(
+        disabled ? "[input]\nremap = [{ from = 'face_bottom', to = 'disabled' }]\n" : R"(
+[input]
+remap = [{ from = "face_bottom", to = { key = "f5" } }]
+)");
+    const auto array = parse_profile(
+        disabled ? "[input]\nremap = [{ from = 'face_bottom', to = ['disabled'] }]\n" : R"(
+[input]
+remap = [{ from = "face_bottom", to = [{ key = "f5" }] }]
+)");
+    REQUIRE(scalar.has_value());
+    REQUIRE(array.has_value());
+    REQUIRE(scalar->diagnostics.empty());
+    REQUIRE(array->diagnostics.empty());
+    CHECK(scalar->settings.input == array->settings.input);
+}
+
+TEST_CASE("profiles.input_rejects_invalid_action_arrays", "[unit][profiles]") {
+    constexpr auto invalid = std::to_array<std::string_view>({
+        "[]",
+        "[[{ key = 'f5' }]]",
+        "['disabled', { key = 'f5' }]",
+        "[{ key = 'f5' }, { key = 'f5' }]",
+        "[{ key = 'left_ctrl' }, { key = 'left_control' }]",
+        "['face_top', 'north']",
+        "['face_top', 'y']",
+    });
+    for (const auto target : invalid) {
+        CAPTURE(target);
+        const auto parsed =
+            parse_profile("[input]\nlayout = 'xbox'\nremap = [{ from = 'face_bottom', to = " +
+                          std::string{target} + " }]\n");
+        REQUIRE(parsed.has_value());
+        CHECK(!parsed->diagnostics.empty());
+        CHECK(parsed->settings.input == program::defaults());
+    }
+}
+
+TEST_CASE("profiles.input_preserves_repeated_wheel_pulses", "[unit][profiles]") {
+    const auto wheels = parse_profile(R"(
+[input]
+remap = [{ from = "face_bottom", to = [
+    { mouse_wheel = "up" }, { mouse_wheel = "up" }
+] }]
+)");
+    REQUIRE(wheels.has_value());
+    REQUIRE(wheels->diagnostics.empty());
+    CHECK(wheels->settings.input.system_actions().size() == 2U);
+    CHECK(wheels->settings.input.system_bindings()[0U].count == 2U);
 }
 
 TEST_CASE("profiles.input_accepts_mouse_buttons_and_consumes_routed_sources", "[unit][profiles]") {
@@ -107,7 +208,7 @@ remap = [
                         static_cast<button_mask>(gamepad_button::guide);
     frame.pad.left_trigger = 0.75F;
     frame.touch = touch_source::fallback;
-    const auto state = inputnext::input::project(frame, mappings);
+    const auto state = inputnext::input::project(frame, mappings, {});
     CHECK(state.buttons == (static_cast<button_mask>(gamepad_button::west) |
                                static_cast<button_mask>(gamepad_button::guide)));
     CHECK(state.left_trigger == 0.0F);

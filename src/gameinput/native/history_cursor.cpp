@@ -4,6 +4,7 @@
 #include "gameinput/input_profile.hpp"
 #include "history.hpp"
 #include "history_api.hpp"
+#include "input/program.hpp"
 #include "input/touch_resolver.hpp"
 #include "port.hpp"
 #include <inputnext/gamepad_state.hpp>
@@ -199,6 +200,12 @@ std::uint32_t native_history_cursor_impl::bootstrap_transitions() const noexcept
 }
 
 native_result<native_history_seed> native_history_cursor_impl::start() noexcept {
+    return start(input::program::identity());
+}
+
+native_result<native_history_seed> native_history_cursor_impl::start(
+    const input::program& mappings) noexcept {
+    chord_mappings_ = mappings;
     return start_current();
 }
 
@@ -207,6 +214,7 @@ native_result<native_history_seed> native_history_cursor_impl::start_current() n
     reference_.reset();
     initialized_ = false;
     checkpoint_qpc_ = 0U;
+    chord_state_ = {};
     if (api_ == nullptr || !session_retained_) {
         return std::unexpected(native_failure{});
     }
@@ -234,9 +242,9 @@ native_result<native_history_seed> native_history_cursor_impl::start_current() n
     }
     const auto baseline_qpc = *mapped_reading;
 
-    const auto restored = restore_start_state(*current);
-    if (!restored.has_value()) {
-        return std::unexpected(restored.error());
+    const auto replay_anchor = restore_start_state(*current);
+    if (!replay_anchor.has_value()) {
+        return std::unexpected(replay_anchor.error());
     }
 
     reference_ = std::move(current->reading);
@@ -261,6 +269,8 @@ native_result<native_history_seed> native_history_cursor_impl::start_current() n
         .qpc_frequency = start_clock->qpc_frequency,
         .touch = touch.source,
         .resolved_touch = touch,
+        .chords = chord_state_,
+        .bootstrap_anchor_timestamp_us = *replay_anchor,
         .bootstrap_transitions = bootstrap_transitions_,
     };
 }
@@ -307,23 +317,30 @@ native_result<native_history_cursor_impl::reading_sample> native_history_cursor_
     };
 }
 
-native_result<void> native_history_cursor_impl::restore_start_state(
+native_result<std::uint64_t> native_history_cursor_impl::restore_start_state(
     const reading_sample& current) noexcept {
     const bool composite = profile_.history == input_history_path::composite;
-    static_cast<void>(touch_resolver_.reset());
-    const bool click_held = composite && current.frame.touch.click_pressed;
-    if (!click_held) {
-        static_cast<void>(observe_frame(current.frame));
-        return {};
+    if (chord_mappings_.has_touch_chords() && profile_.touch_enabled() && !composite) {
+        return std::unexpected(bootstrap_failure(input_fallback_reason::unsupported_capability,
+            native_failure_cause::api_unavailable));
     }
 
-    if (!touch_context_.first_accepted_timestamp.has_value() || touch_context_.awaiting_release) {
+    static_cast<void>(touch_resolver_.reset());
+    const bool click_held = composite && current.frame.touch.click_pressed;
+    if (chord_mappings_.chords().empty() && !click_held) {
+        static_cast<void>(observe_frame(current.frame));
+        return 0U;
+    }
+
+    if (click_held &&
+        (!touch_context_.first_accepted_timestamp.has_value() || touch_context_.awaiting_release)) {
         return std::unexpected(bootstrap_failure(input_fallback_reason::incomplete_replay));
     }
-    const auto first_accepted_timestamp = touch_context_.first_accepted_timestamp;
+    const auto first_accepted_timestamp =
+        click_held ? touch_context_.first_accepted_timestamp : std::nullopt;
     if (is_reset_frame(current.frame, current.timestamp, first_accepted_timestamp)) {
         static_cast<void>(observe_frame(current.frame));
-        return {};
+        return current.timestamp;
     }
 
     auto anchor = find_released_reset(current, first_accepted_timestamp);
@@ -393,14 +410,18 @@ native_history_cursor_impl::find_released_reset(const reading_sample& current,
 
 bool native_history_cursor_impl::is_reset_frame(const native_history_frame& frame,
     const std::uint64_t timestamp,
-    const std::optional<std::uint64_t> first_accepted_timestamp) noexcept {
+    const std::optional<std::uint64_t> first_accepted_timestamp) const noexcept {
     // The whole composite stream needs a released click to restore its latched side.
-    return !frame.touch.click_pressed &&
-           (!first_accepted_timestamp.has_value() || timestamp > *first_accepted_timestamp);
+    if (frame.touch.click_pressed ||
+        (first_accepted_timestamp.has_value() && timestamp <= *first_accepted_timestamp)) {
+        return false;
+    }
+    return input::chords_neutral({.pad = frame.pad, .touch_known = true}, chord_mappings_);
 }
 
-native_result<void> native_history_cursor_impl::replay_from_reset(reading_sample anchor,
+native_result<std::uint64_t> native_history_cursor_impl::replay_from_reset(reading_sample anchor,
     const reading_sample& current) noexcept {
+    const auto anchor_timestamp = anchor.timestamp;
     static_cast<void>(observe_frame(anchor.frame));
     while (!api_->same_reading(anchor.reading.get(), current.reading.get())) {
         if (bootstrap_transitions_ >= bootstrap_limit) {
@@ -413,7 +434,7 @@ native_result<void> native_history_cursor_impl::replay_from_reset(reading_sample
         static_cast<void>(observe_frame(next->frame));
         anchor = std::move(*next);
     }
-    return {};
+    return anchor_timestamp;
 }
 
 native_result<native_history_cursor_impl::reading_sample>
@@ -491,6 +512,11 @@ input::touch_snapshot native_history_cursor_impl::observe_frame(
     const auto touch = profile_.history == input_history_path::composite
                            ? touch_resolver_.observe(frame.touch)
                            : input::touch_snapshot{};
+    if (!chord_mappings_.chords().empty()) {
+        input::resolve_chords({.pad = frame.pad, .touch = touch.source, .touch_known = true},
+            chord_mappings_,
+            chord_state_);
+    }
     return touch;
 }
 
@@ -621,6 +647,7 @@ native_history_step native_history_cursor_impl::process_next_reading(
         .checkpoint_qpc = checkpoint_qpc_,
         .touch = resolved_touch.source,
         .resolved_touch = resolved_touch,
+        .chords = chord_state_,
         .fallback_reason = touch_fallback_reason(resolved_touch),
     };
 }

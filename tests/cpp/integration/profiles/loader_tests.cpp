@@ -7,6 +7,7 @@
 
 #include <windows.h>
 
+#include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
@@ -119,25 +120,19 @@ TEST_CASE("profiles.loader_distinguishes_missing_invalid_and_non_file_paths",
     "[integration][profiles]") {
     temporary_directory temporary;
 
-    const auto missing = load_file(temporary.path() / "missing.toml");
-    REQUIRE_FALSE(missing.has_value());
-    CHECK(missing.error().code == load_error::not_found);
+    const auto check_load_error =
+        [](decltype(&load_file) load, const std::filesystem::path& path, load_error expected) {
+            CAPTURE(path);
+            const auto loaded = load(path);
+            REQUIRE(!loaded.has_value());
+            CHECK(loaded.error().code == expected);
+        };
 
-    const auto empty = load_file({});
-    REQUIRE_FALSE(empty.has_value());
-    CHECK(empty.error().code == load_error::invalid_path);
-
-    const auto directory = load_file(temporary.path());
-    REQUIRE_FALSE(directory.has_value());
-    CHECK(directory.error().code == load_error::io_error);
-
-    const auto relative_executable = load_for_executable("relative/game.exe");
-    REQUIRE_FALSE(relative_executable.has_value());
-    CHECK(relative_executable.error().code == load_error::invalid_path);
-
-    const auto empty_executable = load_for_executable({});
-    REQUIRE_FALSE(empty_executable.has_value());
-    CHECK(empty_executable.error().code == load_error::invalid_path);
+    check_load_error(load_file, temporary.path() / "missing.toml", load_error::not_found);
+    check_load_error(load_file, {}, load_error::invalid_path);
+    check_load_error(load_file, temporary.path(), load_error::io_error);
+    check_load_error(load_for_executable, "relative/game.exe", load_error::invalid_path);
+    check_load_error(load_for_executable, {}, load_error::invalid_path);
 }
 
 TEST_CASE("profiles.loader_reports_a_file_locked_against_reading", "[integration][profiles]") {

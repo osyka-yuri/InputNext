@@ -1,3 +1,4 @@
+#include "history_test_support.hpp"
 #include "test_support.hpp"
 
 #include "gameinput/input_profile.hpp"
@@ -13,6 +14,7 @@
 #include <inputnext/device_metadata.hpp>
 #include <inputnext/gameinput_runtime.hpp>
 #include <inputnext/gamepad_state.hpp>
+#include <inputnext/history.hpp>
 
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -115,6 +117,92 @@ TEST_CASE("gameinput.runtime.keyboard_polling_fallback_observes_release_after_ba
     REQUIRE(sink.frame_count == 2U);
     CHECK(sink.frames[sink.frame_count - 1U].kind == system_input::frame_kind::observation);
     CHECK(sink.frames[sink.frame_count - 1U].active == face_bottom_binding_bit);
+}
+
+TEST_CASE("gameinput.runtime.chord_history_reads_committed_frames_without_live_side_effects",
+    "[gameinput][runtime][history][chord][integration]") {
+    constexpr auto from_bit = [](const input::source source) {
+        return std::uint32_t{1U} << static_cast<std::uint32_t>(source);
+    };
+    const auto builder = std::make_unique<input::program_builder>(input::program::defaults());
+    constexpr auto chord_members =
+        from_bit(input::source::left_shoulder) | from_bit(input::source::dpad_up);
+    constexpr std::array chord_actions{
+        input::route{.kind = input::target_kind::button, .button = gamepad_button::east},
+        input::route{.kind = input::target_kind::keyboard, .key = 0x3fU},
+    };
+    REQUIRE(builder->add_chord(chord_members, chord_actions));
+    const auto program = builder->build();
+    if (!program.has_value()) {
+        FAIL("The mixed chord compiles");
+        return;
+    }
+    const auto& compiled = *program;
+    recording_system_input_sink sink{7U};
+    runtime_fixture fixture{compiled, &sink};
+    REQUIRE(fixture.start().has_value());
+    const auto device = handle(fixture.device_memory[0U]);
+    fixture.native->set_history_source_timestamp(1'000U);
+    fixture.native->configure_history(std::make_shared<native_history_script>());
+    fixture.native->set_input_profile(device,
+        native_input_profile{.history = input_history_path::callback_capture,
+            .reason = input_fallback_reason::none,
+            .callback_coherent = true});
+    fixture.native->set_current(device,
+        native_reading_lane::gamepad,
+        pad_parts(test_pad(0U), 400U, 4'000U));
+    fixture.connect(device);
+    fixture.maintain();
+
+    const auto target = fixture.connection().target;
+    const auto reader = fixture.runtime->open_history(target, fixture.now);
+    REQUIRE(reader.has_value());
+    const auto baseline_domain = [&] {
+        const auto baseline = fixture.runtime->read_history(*reader, fixture.now);
+        REQUIRE(baseline.count == 1U);
+        CHECK(baseline.source == history_source_kind::callback_capture);
+        return baseline.domain;
+    }();
+
+    constexpr auto left_shoulder = static_cast<button_mask>(gamepad_button::left_shoulder);
+    constexpr auto full = left_shoulder | static_cast<button_mask>(gamepad_button::dpad_up);
+    const auto publish = [&](const button_mask buttons, const std::uint64_t timestamp) {
+        fixture.native->publish(device, pad_parts(test_pad(buttons), timestamp, timestamp * 10U));
+    };
+    publish(left_shoulder, 1'001U);
+    publish(full, 1'002U);
+    publish(left_shoulder, 1'003U);
+    publish(0U, 1'004U);
+    publish(left_shoulder, 1'005U);
+    REQUIRE(sink.frame_count == 3U);
+    const auto chord_binding = system_chord_binding_bit(compiled, 0U);
+    CHECK(sink.frames[1U].active == chord_binding);
+    CHECK(sink.frames[2U].active == 0U);
+    const auto before = fixture.connection().reader.read();
+    REQUIRE(before.has_value());
+
+    const auto history = fixture.runtime->read_history(*reader, fixture.now);
+    REQUIRE(history.count == 5U);
+    CHECK(!history.failure.has_value());
+    CHECK(history.domain == baseline_domain);
+    CHECK(history.records[0U].sample.state.buttons == left_shoulder);
+    CHECK(history.records[1U].sample.source_timestamp_us == 1'002U);
+    CHECK((history.records[1U].sample.state.buttons &
+              static_cast<button_mask>(gamepad_button::east)) != 0U);
+    CHECK(history.records[2U].sample.source_timestamp_us == 1'003U);
+    CHECK(history.records[2U].sample.state.buttons == 0U);
+    CHECK(history.records[4U].sample.state.buttons == left_shoulder);
+    const auto remaining = [&] {
+        return fixture.runtime->read_history(*reader, fixture.now).count;
+    };
+    CHECK(remaining() == 0U);
+
+    const auto after = fixture.connection().reader.read();
+    REQUIRE(after.has_value());
+    CHECK(after->sample == before->sample);
+    CHECK(sink.frame_count == 3U);
+    CHECK(sink.reset_count == 0U);
+    CHECK(fixture.runtime->close_history(*reader).has_value());
 }
 
 TEST_CASE("gameinput.runtime.pointer_skips_partial_registration_and_rearms_after_owner_retirement",

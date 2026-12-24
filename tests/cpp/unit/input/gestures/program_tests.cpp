@@ -22,6 +22,11 @@ namespace {
     return {.gesture = gesture_type::swipe_up_left};
 }
 
+[[nodiscard]] std::uint32_t chord_members(const std::size_t first,
+    const std::size_t second) noexcept {
+    return (std::uint32_t{1U} << first) | (std::uint32_t{1U} << second);
+}
+
 [[nodiscard]] bool add_gesture_route(program_builder& builder,
     const gesture_selector selector,
     const route output) noexcept {
@@ -232,26 +237,28 @@ TEST_CASE("input.rebuilding_a_gesture_program_preserves_the_original_snapshot",
 
 TEST_CASE("input.gesture_rules_share_the_system_binding_limit", "[unit][input][gesture][limits]") {
     program_builder builder;
-    const route key{.kind = target_kind::keyboard, .key = 0x40U};
-    const auto fill_bindings = [&builder, key](const std::size_t count) {
-        REQUIRE(builder.set(source::face_bottom, key));
-        for (std::size_t index = 1U; index < count; ++index) {
-            gesture_selector selector{.gesture = gesture_type::swipe_down_left};
-            selector.zone.left = static_cast<double>(index - 1U) / 64.0;
-            selector.zone.right = static_cast<double>(index) / 64.0;
-            REQUIRE(add_gesture_route(builder, selector, key));
+    const auto fill_chords = [&builder](const std::size_t count) {
+        std::size_t added{};
+        for (std::size_t first = 0U; first < 12U && added < count; ++first) {
+            for (std::size_t second = first + 1U; second < 12U && added < count; ++second) {
+                REQUIRE(builder.add_chord(chord_members(first, second),
+                    route{.kind = target_kind::keyboard, .key = 0x3fU}));
+                ++added;
+            }
         }
+        REQUIRE(added == count);
     };
+    const route key{.kind = target_kind::keyboard, .key = 0x40U};
     SECTION("the last binding is available to a gesture") {
-        fill_bindings(system_binding_capacity - 1U);
+        fill_chords(system_binding_capacity - 1U);
         REQUIRE(compile_snapshot(builder)->system_bindings().size() == 63U);
         REQUIRE(add_gesture_route(builder, diagonal_swipe(), key));
         const auto mappings = compile_snapshot(builder);
         REQUIRE(mappings->system_bindings().size() == system_binding_capacity);
         CHECK(mappings->system_bindings().back().kind == indexed_gesture_kind(63U));
     }
-    SECTION("a button and gestures already fill the catalogue") {
-        fill_bindings(system_binding_capacity);
+    SECTION("the physical bindings already fill the catalogue") {
+        fill_chords(system_binding_capacity);
         REQUIRE(add_gesture_route(builder, diagonal_swipe(), key));
         CHECK_FALSE(builder.build().has_value());
     }

@@ -13,8 +13,20 @@
 
 namespace inputnext::gameinput_detail {
 
+struct capture_boundary final {
+    std::uint64_t position{};
+    std::uint64_t source_timestamp_us{};
+
+    friend constexpr bool operator==(const capture_boundary&,
+        const capture_boundary&) noexcept = default;
+};
+
 struct capture_snapshot final {
+    // Chord profiles retain the projection committed for this exact sample.
     std::optional<history_sample> fallback_baseline;
+    std::optional<capture_boundary> first_pad;
+    std::optional<capture_boundary> last_pad_cut;
+    std::optional<capture_boundary> last_touch_cut;
     std::optional<history_sample> guide_fact;
     std::uint64_t next_position{1U};
     std::uint64_t oldest_position{1U};
@@ -55,12 +67,15 @@ public:
     history_capture(history_capture&&) = delete;
     history_capture& operator=(history_capture&&) = delete;
 
-    void on_callback(const reading_parts& accepted) noexcept;
-    void on_seed(const reading_parts& accepted) noexcept;
+    void on_callback(const reading_parts& accepted,
+        std::optional<gamepad_state> projected_pad = std::nullopt) noexcept;
+    void on_seed(const reading_parts& accepted,
+        std::optional<gamepad_state> projected_pad = std::nullopt) noexcept;
     void set_callback_coverage(bool active) noexcept;
     void invalidate_touch(const input::touch_snapshot& touch,
         input_fallback_reason reason,
-        bool revoke_profile = false) noexcept;
+        bool revoke_profile = false,
+        std::optional<gamepad_state> projected_pad = std::nullopt) noexcept;
     void record_fallback(input_fallback_reason reason) noexcept;
     void record_selected_history(input_history_path path) noexcept;
     [[nodiscard]] const input::program& projection() const noexcept;
@@ -73,6 +88,8 @@ public:
 private:
     friend struct history_capture_test_access;
 
+    void update_projection(const reading_parts& accepted,
+        const std::optional<gamepad_state>& projected_pad) noexcept;
     void update_pad(const reading_parts& accepted, bool fallback_cut) noexcept;
     void update_guide_callback(const reading_parts& accepted) noexcept;
     void update_guide_seed(const reading_parts& accepted) noexcept;
@@ -94,6 +111,10 @@ private:
     history_capture_log log_;
     gamepad_state pad_{};
     std::optional<history_sample> fallback_baseline_;
+    std::optional<capture_boundary> first_pad_;
+    std::optional<capture_boundary> last_pad_cut_;
+    std::optional<capture_boundary> last_touch_cut_;
+    std::optional<history_sample> projected_frame_;
     std::optional<history_sample> guide_fact_;
     std::uint64_t pad_timestamp_us_{};
     std::uint64_t pad_qpc_{};

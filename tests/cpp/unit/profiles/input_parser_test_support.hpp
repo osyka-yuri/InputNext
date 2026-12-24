@@ -18,7 +18,7 @@ namespace inputnext::profiles_test_support {
     frame.pad.buttons = buttons;
     frame.pad.left_trigger = left_trigger;
     frame.touch = touch;
-    return input::project(frame, parsed.settings.input);
+    return input::project(frame, parsed.settings.input, {});
 }
 
 [[nodiscard]] inline bool has_diagnostic(const profiles::parsed_profile& parsed,

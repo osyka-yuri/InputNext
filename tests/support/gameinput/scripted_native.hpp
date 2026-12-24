@@ -121,6 +121,33 @@ public:
         return history_.seed;
     }
 
+    [[nodiscard]] native_result<native_history_seed> start(
+        const input::program& mappings) noexcept override {
+        if (mappings.chords().empty()) {
+            return start();
+        }
+        ++history_.start_count;
+        if (history_.start_gate != nullptr) {
+            history_.start_gate->block();
+        }
+        step_offset_ = 0U;
+        auto seed = history_.seed;
+        const auto frame = input::physical_frame{
+            .pad = seed.baseline.state,
+            .touch = input::touch_source::none,
+            .touch_known = true,
+        };
+        if (!input::chords_neutral(frame, mappings)) {
+            return std::unexpected(native_failure{
+                .cause = native_failure_cause::api_unavailable,
+                .input_reason = input_fallback_reason::incomplete_replay,
+            });
+        }
+        input::resolve_chords(frame, mappings, seed.chords);
+        seed.bootstrap_anchor_timestamp_us = seed.baseline.source_timestamp_us;
+        return seed;
+    }
+
     [[nodiscard]] native_history_step next() noexcept override {
         ++history_.next_count;
         if (history_.next_gate != nullptr) {

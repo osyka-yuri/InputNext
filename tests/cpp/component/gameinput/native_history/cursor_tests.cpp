@@ -4,6 +4,7 @@
 #include "gameinput/native/history_api.hpp"
 #include "gameinput/native/port.hpp"
 #include "gameinput/native/windows_history_cursor.hpp"
+#include "input/program.hpp"
 #include <inputnext/gamepad_state.hpp>
 
 #include <GameInput.h>
@@ -216,6 +217,63 @@ TEST_CASE("gameinput.history.native_cursor_keeps_equal_time_readings_ordered",
     REQUIRE(second.reading.observation_qpc == 102U);
     REQUIRE(data.next_reference_ids[0U] == 0U);
     REQUIRE(data.next_reference_ids[1U] == first_index);
+}
+
+TEST_CASE("gameinput.history.native_cursor_replays_chords_from_neutral_and_tracks_new_edges",
+    "[component][gameinput][native][history][chord]") {
+    int device_object{};
+    scripted_history_data data{};
+    scripted_native_history_api* api{};
+    const auto cursor = make_cursor(api, data, native_device_handle{&device_object});
+    constexpr auto dpad_up = static_cast<button_mask>(gamepad_button::dpad_up);
+    constexpr auto shoulder = static_cast<button_mask>(gamepad_button::left_shoulder);
+    constexpr auto east = static_cast<button_mask>(gamepad_button::east);
+    const auto neutral = api->add_reading(1'001U, gamepad_state{});
+    const auto partial = api->add_reading(1'002U, gamepad_state{.buttons = dpad_up});
+    const auto current = api->add_reading(1'003U, gamepad_state{.buttons = dpad_up | shoulder});
+    api->current_reading_index = current;
+    api->current_timestamp_us = 1'003U;
+    api->queue_next({.kind = native_history_read_kind::reading, .reading_index = partial});
+    api->queue_next({.kind = native_history_read_kind::reading, .reading_index = current});
+
+    input::program_builder builder;
+    REQUIRE(builder.add_chord(
+        (std::uint32_t{1U} << static_cast<std::uint8_t>(input::source::dpad_up)) |
+            (std::uint32_t{1U} << static_cast<std::uint8_t>(input::source::left_shoulder)),
+        input::route{.kind = input::target_kind::button, .button = gamepad_button::east}));
+    const auto mappings = builder.build();
+    if (!mappings.has_value()) {
+        FAIL("The chord remap compiles");
+        return;
+    }
+    const auto& compiled = *mappings;
+    const auto projected_buttons = [&](const gamepad_state& pad, const input::chord_state& chords) {
+        return input::project(input::physical_frame{.pad = pad, .touch_known = true},
+            compiled,
+            chords)
+            .buttons;
+    };
+
+    const auto seed = cursor->start(compiled);
+
+    REQUIRE(seed.has_value());
+    CHECK(seed->bootstrap_anchor_timestamp_us == 1'001U);
+    CHECK(seed->bootstrap_transitions == 4U);
+    CHECK(data.next_reference_ids[0U] == neutral);
+    CHECK(data.next_reference_ids[1U] == partial);
+    CHECK(projected_buttons(seed->baseline.state, seed->chords) == east);
+
+    const auto release = api->add_reading(1'004U, gamepad_state{.buttons = dpad_up});
+    const auto repress = api->add_reading(1'005U, gamepad_state{.buttons = dpad_up | shoulder});
+    api->current_timestamp_us = 1'005U;
+    api->queue_next({.kind = native_history_read_kind::reading, .reading_index = release});
+    api->queue_next({.kind = native_history_read_kind::reading, .reading_index = repress});
+    const auto released = cursor->next();
+    const auto reactivated = cursor->next();
+    REQUIRE(released.kind == native_history_step_kind::reading);
+    REQUIRE(reactivated.kind == native_history_step_kind::reading);
+    CHECK(projected_buttons(released.reading.state, released.chords) == 0U);
+    CHECK(projected_buttons(reactivated.reading.state, reactivated.chords) == east);
 }
 
 TEST_CASE("gameinput.history.native_cursor_retries_prefix_failure_from_same_reference",

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -255,6 +256,12 @@ void program_builder::erase_actions(const std::uint8_t first, const std::uint8_t
             effect.first_action = static_cast<std::uint8_t>(effect.first_action - removed);
         }
     }
+    for (std::size_t index = 0U; index < value_.chord_count_; ++index) {
+        auto& effect = value_.chords_[index].effect;
+        if (effect.action_count != 0U && effect.first_action >= end) {
+            effect.first_action = static_cast<std::uint8_t>(effect.first_action - removed);
+        }
+    }
     for (auto& rule : gestures_) {
         auto& effect = rule.effect;
         if (effect.action_count != 0U && effect.first_action >= end) {
@@ -311,6 +318,40 @@ bool program_builder::set(const source input, const std::span<const route> outpu
         outputs,
         customizable_threshold,
         index < physical_source_count ? std::optional{index} : std::nullopt);
+}
+
+bool program_builder::add_chord(const std::uint32_t members, const route destination) noexcept {
+    return add_chord(members, std::span<const route>{&destination, 1U});
+}
+
+bool program_builder::add_chord(const std::uint32_t members,
+    const std::span<const route> outputs) noexcept {
+    const auto member_count = std::popcount(members);
+    const auto chord_count = value_.chord_count_;
+    if (member_count < 2 || (members & ~physical_source_mask) != 0U ||
+        std::popcount(members & touch_source_mask) > 1 || chord_count >= compiled_chord_capacity ||
+        std::ranges::any_of(value_.chords(),
+            [members](const chord_rule& rule) { return rule.members == members; })) {
+        valid_ = false;
+        return false;
+    }
+
+    const auto first_action = static_cast<std::uint8_t>(value_.system_action_count_);
+    rule_effect effect{};
+    if (!replace_actions(effect, outputs, (members & trigger_source_mask) != 0U)) {
+        return false;
+    }
+    effect.first_action = first_action;
+
+    const auto end = value_.chords_.begin() + static_cast<std::ptrdiff_t>(chord_count);
+    const auto insertion =
+        std::ranges::find_if(value_.chords_.begin(), end, [member_count](const chord_rule& rule) {
+            return std::popcount(rule.members) < member_count;
+        });
+    std::ranges::move_backward(insertion, end, end + 1);
+    *insertion = {.effect = effect, .members = members};
+    ++value_.chord_count_;
+    return true;
 }
 
 bool program_builder::add_gesture(const gesture_selector selector,
@@ -376,7 +417,11 @@ std::optional<program> program_builder::build() const noexcept {
     for (auto& effect : result.rules_) {
         effect.system_binding_id.reset();
     }
-    if (!compile_singleton_bindings(result) || !compile_gesture_bindings(result)) {
+    for (auto& rule : result.chords_) {
+        rule.effect.system_binding_id.reset();
+    }
+    if (!compile_chord_bindings(result) || !compile_singleton_bindings(result) ||
+        !compile_gesture_bindings(result)) {
         return std::nullopt;
     }
 
@@ -416,17 +461,30 @@ bool program_builder::append_binding(program& result,
     return true;
 }
 
+bool program_builder::compile_chord_bindings(program& result) const noexcept {
+    for (std::size_t index = 0U; index < result.chord_count_; ++index) {
+        auto& rule = result.chords_[index];
+        if (!append_binding(result,
+                rule.effect,
+                system_binding_kind::physical,
+                (rule.members & touch_source_mask) != 0U)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool program_builder::compile_singleton_bindings(program& result) const noexcept {
     for (const auto input : result.singleton_order_) {
         if (input == source::count) {
             break;
         }
         const auto index = index_of(input);
+        const auto touch_bit = std::uint32_t{1U} << static_cast<std::uint32_t>(index);
         if (!append_binding(result,
                 result.rules_[index],
                 system_binding_kind::physical,
-                index >= index_of(source::touch_left) &&
-                    index <= index_of(source::touch_fallback))) {
+                (touch_bit & touch_source_mask) != 0U)) {
             return false;
         }
     }
@@ -474,12 +532,18 @@ void program_builder::update_route_flags(program& result) noexcept {
     const auto gesture_rules =
         std::span<const rule_effect>{result.rules_.data() + index_of(source::swipe_left),
             result.rules_.size() - index_of(source::swipe_left)};
-    result.touch_routes_ = std::ranges::any_of(touch_rules, [](const rule_effect& effect) {
-        return effect.virtual_buttons != 0U || effect.virtual_triggers != 0U ||
-               effect.action_count != 0U;
-    });
-    result.discrete_system_routes_ = std::ranges::any_of(physical_rules,
-        [](const rule_effect& effect) { return effect.action_count != 0U; });
+    result.touch_chords_ = std::ranges::any_of(result.chords(),
+        [](const chord_rule& rule) { return (rule.members & touch_source_mask) != 0U; });
+    result.touch_routes_ =
+        result.touch_chords_ || std::ranges::any_of(touch_rules, [](const rule_effect& effect) {
+            return effect.virtual_buttons != 0U || effect.virtual_triggers != 0U ||
+                   effect.action_count != 0U;
+        });
+    result.discrete_system_routes_ =
+        std::ranges::any_of(result.chords(),
+            [](const chord_rule& rule) { return rule.effect.action_count != 0U; }) ||
+        std::ranges::any_of(physical_rules,
+            [](const rule_effect& effect) { return effect.action_count != 0U; });
     result.gesture_routes_ = std::ranges::any_of(gesture_rules, [](const rule_effect& effect) {
         return effect.action_count != 0U;
     }) || std::ranges::any_of(result.gestures(), [](const gesture_rule& rule) {
@@ -488,8 +552,8 @@ void program_builder::update_route_flags(program& result) noexcept {
 }
 
 void program_builder::update_identity_flags(program& result) noexcept {
-    result.identity_ = true;
-    result.ordinary_identity_ = true;
+    result.identity_ = result.chords().empty();
+    result.ordinary_identity_ = result.identity_;
     for (std::size_t index = 0U; index < result.rules_.size(); ++index) {
         const auto input = static_cast<source>(index);
         const bool identity = identity_effect(input, result.rules_[index]);

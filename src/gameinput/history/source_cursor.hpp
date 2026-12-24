@@ -71,8 +71,10 @@ private:
     [[nodiscard]] history_detail::cursor_step emit_guide() noexcept;
     [[nodiscard]] history_detail::cursor_step emit_native(const native_history_step& step) noexcept;
     [[nodiscard]] history_detail::cursor_step emit_fallback(const capture_record& record) noexcept;
-    [[nodiscard]] history_detail::cursor_step
-    emit_reading(history_sample reading, history_record_origin origin, bool guide_known) noexcept;
+    [[nodiscard]] history_detail::cursor_step emit_reading(history_sample reading,
+        history_record_origin origin,
+        bool guide_known,
+        bool projected = false) noexcept;
     [[nodiscard]] static history_detail::cursor_step make_step(
         history_detail::cursor_step_kind kind) noexcept;
     [[nodiscard]] static history_detail::cursor_step
@@ -97,11 +99,13 @@ private:
     std::optional<native_history_step> pending_native_;
     std::optional<capture_record> pending_guide_;
     std::optional<history_time> native_retry_at_;
+    std::optional<capture_boundary> native_pad_cut_;
     std::uint64_t capture_position_{1U};
     std::uint64_t promotion_end_position_{};
     std::uint64_t coverage_generation_{};
     std::uint64_t timeline_floor_qpc_{};
     gamepad_state current_pad_{};
+    input::chord_state current_chords_{};
     input::touch_source current_touch_{input::touch_source::none};
     native_input_profile input_profile_{};
     std::uint64_t touch_epoch_{};
@@ -113,6 +117,8 @@ private:
     bool initialized_{};
     bool promotion_pending_{};
     bool capture_position_exhausted_{};
+    bool prefer_capture_restart_{};
+    bool native_promotion_cut_{};
     clock_source clock_{&steady_clock_now};
 
     [[nodiscard]] static history_time steady_clock_now() noexcept;

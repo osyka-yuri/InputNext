@@ -76,7 +76,8 @@ bool discrete_input_tracker::baseline_established() const noexcept {
 
 button_mask discrete_input_tracker::gesture_modifiers(
     const std::uint64_t contact_timestamp) const noexcept {
-    // Later touch-only readings inherit the latest accepted pad state for this generation.
+    // Use the accepted pad for this generation, including private baseline seeds.
+    // Later touch-only readings inherit the level until a release or loss of coverage.
     return gesture_modifiers_valid_ && last_pad_timestamp_ <= contact_timestamp ? pad_.buttons : 0U;
 }
 
@@ -124,7 +125,8 @@ system_input_seed_ticket discrete_input_tracker::before_seed() const noexcept {
 void discrete_input_tracker::seed(const system_input_seed_ticket ticket,
     const reading_parts& parts,
     const bool accept_pad,
-    const bool accept_touch) noexcept {
+    const bool accept_touch,
+    const input::chord_state* const committed) noexcept {
     if (generation_ == 0U || generation_ == blocked_generation_ ||
         ticket.generation != generation_ || ticket.connection != connection_ ||
         ticket.cut != cut_ || ticket.sequence != sequence_ || !accept_pad ||
@@ -134,7 +136,9 @@ void discrete_input_tracker::seed(const system_input_seed_ticket ticket,
     }
 
     if (baseline_established_) {
-        if (parts.source_timestamp_us <= cut_) {
+        // A private delivery seed can establish a baseline. Advancing a live contribution
+        // requires a successfully published observation and its resolved rules.
+        if (committed == nullptr || parts.source_timestamp_us <= cut_) {
             return;
         }
         if ((pad_known_ && parts.source_timestamp_us < last_pad_timestamp_) ||
@@ -151,7 +155,7 @@ void discrete_input_tracker::seed(const system_input_seed_ticket ticket,
             update_touch(parts, true, accept_touch);
         }
         arm_released_sources();
-        update_activity(parts.observation_qpc);
+        update_activity(parts.observation_qpc, *committed);
         return;
     }
 
@@ -173,7 +177,8 @@ void discrete_input_tracker::seed(const system_input_seed_ticket ticket,
 
 void discrete_input_tracker::observe(const reading_parts& parts,
     const bool accept_pad,
-    const bool accept_touch) noexcept {
+    const bool accept_touch,
+    const input::chord_state& committed) noexcept {
     if (!begin_observation(parts, accept_pad, accept_touch)) {
         return;
     }
@@ -199,7 +204,7 @@ void discrete_input_tracker::observe(const reading_parts& parts,
     if (accept_pad) {
         arm_released_sources();
     }
-    update_activity(parts.observation_qpc);
+    update_activity(parts.observation_qpc, committed);
 }
 
 void discrete_input_tracker::invalidate_touch() noexcept {
@@ -255,6 +260,7 @@ void discrete_input_tracker::clear_touch_state() noexcept {
     }
     static_cast<void>(touch_.invalidate(input::touch_loss_reason::missing_click));
     touch_group_armed_ = false;
+    touch_known_ = false;
     active_ &= ~touch_bindings_;
     if (baseline_established_ && !touch_lost_sent_) {
         pending_observation_ = system_input::frame{
@@ -285,14 +291,14 @@ bool discrete_input_tracker::has_touch_system_routes() const noexcept {
 }
 
 input::physical_frame discrete_input_tracker::physical() const noexcept {
-    return {.pad = pad_, .touch = touch_.snapshot().source};
+    return {.pad = pad_, .touch = touch_.snapshot().source, .touch_known = touch_known_};
 }
 
 bool discrete_input_tracker::source_is_active(const input::source source) const noexcept {
     return input::system_source_active(physical(), source, mappings_);
 }
 
-std::uint64_t discrete_input_tracker::active_mask() const noexcept {
+std::uint64_t discrete_input_tracker::active_mask(const std::uint32_t suppressed) const noexcept {
     std::uint64_t result{};
     for (std::size_t index = 0U; index < armed_.size(); ++index) {
         const auto source = static_cast<input::source>(index);
@@ -300,6 +306,7 @@ std::uint64_t discrete_input_tracker::active_mask() const noexcept {
         if (!binding.has_value() ||
             (index < static_cast<std::size_t>(input::source::touch_left) && !armed_[index]) ||
             (index >= static_cast<std::size_t>(input::source::touch_left) && !touch_group_armed_) ||
+            (suppressed & (std::uint32_t{1U} << static_cast<std::uint32_t>(index))) != 0U ||
             !source_is_active(source)) {
             continue;
         }
@@ -316,6 +323,7 @@ void discrete_input_tracker::establish_baseline(const std::uint64_t observation_
             armed_[index] = !source_is_active(source);
         }
     }
+    armed_chords_ = input::chord_system_released(physical(), mappings_);
     baseline_established_ = true;
     active_ = 0U;
     sink_.submit(system_input::frame{
@@ -326,8 +334,14 @@ void discrete_input_tracker::establish_baseline(const std::uint64_t observation_
     });
 }
 
-void discrete_input_tracker::update_activity(const std::uint64_t observation_qpc) noexcept {
-    const auto next = active_mask();
+void discrete_input_tracker::update_activity(const std::uint64_t observation_qpc,
+    const input::chord_state& committed) noexcept {
+    const auto next_singletons = active_mask(committed.suppressed);
+    armed_chords_ |= committed.system_released;
+    const auto eligible_chords =
+        touch_group_armed_ ? armed_chords_ : armed_chords_ & ~touch_bindings_;
+    const auto next_chords = committed.system_active & eligible_chords;
+    const auto next = next_singletons | next_chords;
     const auto previous_held = active_ & ~wheel_only_bindings_;
     const auto next_held = next & ~wheel_only_bindings_;
     const auto changed = active_ ^ next;
@@ -344,9 +358,11 @@ void discrete_input_tracker::update_activity(const std::uint64_t observation_qpc
 void discrete_input_tracker::update_touch(const reading_parts& parts,
     const bool accept_pad,
     const bool accept_touch) noexcept {
-    if (!accept_touch) {
+    if (!accept_touch ||
+        (mappings_.has_touch_chords() && (!accept_pad || !has_coherent_click(parts)))) {
         static_cast<void>(touch_.invalidate(input::touch_loss_reason::missing_click));
         touch_group_armed_ = false;
+        touch_known_ = false;
         return;
     }
     auto observation = parts.touch.value_or(input::touch_observation{});
@@ -355,7 +371,10 @@ void discrete_input_tracker::update_touch(const reading_parts& parts,
         observation.click_status = input::observation_status::unavailable;
     }
     observation.source_timestamp = parts.source_timestamp_us;
-    static_cast<void>(touch_.observe(observation));
+    const auto resolved = touch_.observe(observation);
+    touch_known_ = observation.click_status == input::observation_status::observed &&
+                   observation.same_reading && !resolved.awaiting_release &&
+                   !resolved.epoch_exhausted;
     if (observation.click_status == input::observation_status::observed) {
         touch_lost_sent_ = false;
         last_touch_timestamp_ = parts.source_timestamp_us;
@@ -386,12 +405,14 @@ void discrete_input_tracker::reset_local() noexcept {
     sequence_ = 0U;
     last_pad_timestamp_ = 0U;
     last_touch_timestamp_ = 0U;
+    armed_chords_ = 0U;
     active_ = 0U;
     pending_observation_.reset();
     pad_known_ = false;
     gesture_modifiers_valid_ = false;
     baseline_established_ = false;
     touch_group_armed_ = false;
+    touch_known_ = false;
     touch_lost_sent_ = false;
 }
 

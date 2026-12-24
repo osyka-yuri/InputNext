@@ -35,6 +35,15 @@ enum class source : std::uint8_t {
 };
 
 inline constexpr std::size_t physical_source_count{static_cast<std::size_t>(source::swipe_left)};
+inline constexpr std::uint32_t physical_source_mask{
+    (std::uint32_t{1U} << static_cast<std::uint32_t>(physical_source_count)) - 1U};
+inline constexpr std::uint32_t touch_source_mask{
+    std::uint32_t{0b111U} << static_cast<std::uint32_t>(source::touch_left)};
+inline constexpr std::uint32_t trigger_source_mask{
+    (std::uint32_t{1U} << static_cast<std::uint32_t>(source::left_trigger)) |
+    (std::uint32_t{1U} << static_cast<std::uint32_t>(source::right_trigger))};
+inline constexpr std::size_t compiled_chord_capacity{126U};
+
 static_assert(static_cast<std::uint8_t>(source::dpad_up) == 0U);
 static_assert(static_cast<std::uint8_t>(source::touch_fallback) == 18U);
 static_assert(physical_source_count == 19U);

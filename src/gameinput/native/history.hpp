@@ -1,5 +1,6 @@
 #pragma once
 
+#include "input/program.hpp"
 #include "input/touch_resolver.hpp"
 #include "port.hpp"
 
@@ -14,6 +15,8 @@ struct native_history_seed final {
     std::uint64_t qpc_frequency{};
     input::touch_source touch{input::touch_source::none};
     input::touch_snapshot resolved_touch{};
+    input::chord_state chords{};
+    std::uint64_t bootstrap_anchor_timestamp_us{};
     std::uint32_t bootstrap_transitions{};
     input_fallback_reason fallback_reason{input_fallback_reason::none};
 };
@@ -37,6 +40,8 @@ struct native_history_step final {
     std::uint32_t native_code{};
     input::touch_source touch{input::touch_source::none};
     input::touch_snapshot resolved_touch{};
+    input::chord_state chords{};
+    std::uint32_t bootstrap_transitions{};
     input_fallback_reason fallback_reason{input_fallback_reason::none};
 };
 
@@ -50,6 +55,17 @@ public:
     native_history_cursor& operator=(native_history_cursor&&) = delete;
 
     [[nodiscard]] virtual native_result<native_history_seed> start() noexcept = 0;
+
+    [[nodiscard]] virtual native_result<native_history_seed> start(
+        const input::program& mappings) noexcept {
+        if (!mappings.chords().empty()) {
+            return std::unexpected(native_failure{
+                .cause = native_failure_cause::api_unavailable,
+                .input_reason = input_fallback_reason::incomplete_replay,
+            });
+        }
+        return start();
+    }
 
     [[nodiscard]] virtual native_history_step next() noexcept = 0;
 
