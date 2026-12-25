@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.6.0] - Advanced Remapping
+
+### Added
+
+- Assign an action to a combination of buttons and triggers on one controller. For example, hold LB and D-pad Up to send F5. Longer combinations take priority when buttons overlap.
+- Assign several actions to one control or combination. Mix gamepad controls, keyboard keys, mouse buttons and wheel steps. Shared keys and mouse buttons stay pressed until their last binding releases them.
+- Apply the same button combinations to current and historical gamepad readings. Reading history does not resend keyboard or mouse input.
+
 ## [1.5.0] - Advanced Touchpad Gestures
 
 ### Added
