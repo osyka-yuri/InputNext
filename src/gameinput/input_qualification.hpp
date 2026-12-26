@@ -34,6 +34,7 @@ struct input_qualification_facts final {
     metadata_field<std::uint16_t> vendor_id{};
     metadata_field<std::uint16_t> product_id{};
     bool gamepad_supported{};
+    bool gyrometer_supported{};
     bool controller_button_supported{};
     bool touch_supported{};
     std::uint32_t button_count{};
@@ -44,7 +45,9 @@ struct input_qualification_facts final {
     metadata_field<transport_metadata> transport{};
 };
 
-// Enable touch and composite history only for the qualified USB DualSense descriptor.
+[[nodiscard]] bool matches_dualsense_usb(const input_qualification_facts& facts) noexcept;
+
+// Qualify sensors independently of the descriptor required for touch and composite history.
 [[nodiscard]] native_input_profile qualify_native_input(
     const input_qualification_facts& facts) noexcept;
 

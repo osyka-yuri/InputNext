@@ -1,3 +1,4 @@
+#include "input/gyro_settings.hpp"
 #include "input/keyboard_key.hpp"
 #include "input/program.hpp"
 #include "input/system_bindings.hpp"
@@ -237,10 +238,10 @@ TEST_CASE("runtime.system_input.bridge_rejects_an_unconfigured_indexed_gesture",
     "[integration][runtime][system-input][wire]") {
     const auto indexed = input::indexed_gesture_kind(1U);
     input::program_builder builder;
-    builder.set_touchpad_cursor_enabled(true);
+    builder.set_gyro(input::gyro_settings{.enabled = true});
     const auto mappings = builder.build();
     if (!mappings.has_value()) {
-        FAIL("The touchpad cursor settings compile");
+        FAIL("The gyro settings compile");
         return;
     }
     const auto unconfigured = detail::bridge_configuration::from_program(*mappings);
@@ -299,6 +300,32 @@ TEST_CASE("runtime.system_input.the_bridge_admits_binding_masks_by_the_installed
     event.gesture = system_binding_kind::swipe_left;
     event.tap_token = 0U;
     CHECK_FALSE(configuration->allows(event));
+}
+
+TEST_CASE("runtime.system_input.gyro_only_profiles_enable_existing_relative_mouse_frames",
+    "[integration][runtime][system-input][wire][gyro]") {
+    input::program_builder builder;
+    builder.set_gyro(input::gyro_settings{.enabled = true});
+    const auto mappings = builder.build();
+    if (!mappings.has_value()) {
+        FAIL("The gyro settings compile");
+        return;
+    }
+    const auto configuration = detail::bridge_configuration::from_program(*mappings);
+    if (!configuration.has_value()) {
+        FAIL("The gyro catalogue matches the bridge contract");
+        return;
+    }
+    const auto hello = configuration->hello({});
+    CHECK(hello.configuration.pointer_enabled);
+    CHECK(!hello.configuration.scroll_enabled);
+    CHECK(!hello.configuration.drag_enabled);
+    CHECK(hello.configuration.binding_count == 0U);
+    CHECK(configuration->allows(frame{.kind = frame_kind::pointer_ready}));
+    CHECK(configuration->allows(frame{.kind = frame_kind::move}));
+    CHECK(configuration->allows(frame{.kind = frame_kind::pointer_lost}));
+    CHECK(!configuration->allows(frame{.kind = frame_kind::scroll}));
+    CHECK(!configuration->allows(frame{.kind = frame_kind::drag}));
 }
 
 TEST_CASE("runtime.system_input.scan_codes_match_shared_rust_catalogue",

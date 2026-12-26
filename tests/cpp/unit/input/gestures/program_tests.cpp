@@ -84,6 +84,7 @@ TEST_CASE("input.structured_gestures_compile_after_legacy_routes_with_indexed_ki
               .value = static_cast<std::uint16_t>(wheel_direction::right)});
     CHECK(mappings.uses_touchpad_contacts());
     CHECK(mappings.has_system_routes());
+    CHECK(mappings.needs_system_input());
     CHECK_FALSE(mappings.needs_gesture_click_observation());
     CHECK(mappings.is_ordinary_identity());
     CHECK_FALSE(mappings.is_identity());

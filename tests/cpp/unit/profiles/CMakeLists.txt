@@ -1,5 +1,6 @@
 add_executable(inputnext_profiles_unit_tests
     parser_tests.cpp
+    gyro_parser_tests.cpp
     gesture_parser_tests.cpp
     input_parser_tests.cpp
     input_chord_parser_tests.cpp

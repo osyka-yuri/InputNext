@@ -90,6 +90,8 @@ int wmain(int argc, wchar_t** argv) {
                   << (parsed->settings.input.is_ordinary_identity() ? "identity" : "configured")
                   << "\ntouchpad_routes="
                   << (parsed->settings.input.has_touch_routes() ? "enabled" : "disabled")
+                  << "\ngyro_aim="
+                  << (parsed->settings.input.gyro().enabled ? "enabled" : "disabled")
                   << "\nleft_trigger=" << describe(parsed->settings.effects.left_trigger)
                   << "\nright_trigger=" << describe(parsed->settings.effects.right_trigger) << '\n';
         return 0;

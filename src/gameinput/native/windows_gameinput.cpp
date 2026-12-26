@@ -2,12 +2,15 @@
 
 #include "gameinput/input_profile.hpp"
 #include "gameinput/input_qualification.hpp"
+#include "gameinput/reading_capture.hpp"
 #include "gameinput/reading_parts.hpp"
 #include "history/reader_observation.hpp"
 #include "input/touch_resolver.hpp"
+#include "pnp_path.hpp"
 #include "raw_output_report.hpp"
+#include "reading_callback_kinds.hpp"
+#include "reading_extraction.hpp"
 #include "rumble_endpoint.hpp"
-#include "touch_reading.hpp"
 #include "value_mapping.hpp"
 #include "windows_history_cursor.hpp"
 #include "windows_input_profile.hpp"
@@ -29,7 +32,6 @@
 #include <profileapi.h>
 
 #include <algorithm>
-#include <bit>
 #include <new>
 #include <optional>
 #include <string>
@@ -40,19 +42,6 @@ namespace inputnext::gameinput_detail {
 namespace {
 
 namespace gameinput = GameInput::v4;
-
-constexpr auto gamepad_and_system_button = std::bit_cast<gameinput::GameInputKind>(
-    static_cast<std::uint32_t>(gameinput::GameInputKindGamepad) |
-    static_cast<std::uint32_t>(gameinput::GameInputKindSystemButton));
-constexpr auto gamepad_system_and_touch = std::bit_cast<gameinput::GameInputKind>(
-    static_cast<std::uint32_t>(gameinput::GameInputKindGamepad) |
-    static_cast<std::uint32_t>(gameinput::GameInputKindSystemButton) |
-    static_cast<std::uint32_t>(gameinput::GameInputKindControllerButton) |
-    static_cast<std::uint32_t>(gameinput::GameInputKindTouch));
-constexpr auto gamepad_system_touch_only = std::bit_cast<gameinput::GameInputKind>(
-    static_cast<std::uint32_t>(gameinput::GameInputKindGamepad) |
-    static_cast<std::uint32_t>(gameinput::GameInputKindSystemButton) |
-    static_cast<std::uint32_t>(gameinput::GameInputKindTouch));
 
 using initialize_gameinput = HRESULT(WINAPI*)(REFIID interface_id, void** instance);
 
@@ -214,12 +203,7 @@ public:
         }
 
         gameinput::GameInputCallbackToken token{};
-        auto kind = gamepad_and_system_button;
-        if (context.capture_touch_click && context.input_profile.touch_enabled()) {
-            kind = gamepad_system_and_touch;
-        } else if (context.capture_pointer_contacts) {
-            kind = gamepad_system_touch_only;
-        }
+        const auto kind = reading_callback_kinds(context.capture);
         const auto result = game_input_->RegisterReadingCallback(as_device(device),
             kind,
             &context,
@@ -253,7 +237,7 @@ public:
         gameinput::IGameInputReading* raw_reading{};
         auto kind = gameinput::GameInputKindSystemButton;
         if (lane == native_reading_lane::gamepad) {
-            kind = profile.touch_enabled() ? gamepad_system_and_touch
+            kind = profile.touch_enabled() ? reading_callback_kinds({.touch_click = true})
                                            : gameinput::GameInputKindGamepad;
         }
         const auto result = game_input_->GetCurrentReading(kind, as_device(device), &raw_reading);
@@ -268,7 +252,11 @@ public:
         }
 
         const gameinput_reading reading{raw_reading};
-        return extract_parts(*reading.get(), profile, lane);
+        return extract_reading_parts(*reading.get(),
+            profile,
+            lane,
+            reading_capture{.touch_click = profile.touch_enabled()},
+            observation_qpc);
     }
 
     [[nodiscard]] native_result<std::unique_ptr<native_history_cursor>> create_history_cursor(
@@ -291,15 +279,24 @@ public:
         }
     }
 
-    [[nodiscard]] native_input_profile describe_input(native_device_handle device) override {
+    [[nodiscard]] native_input_profile describe_input(native_device_handle device,
+        bool capture_gyro,
+        const std::string_view cached_pnp_path) override {
         if (!device.valid()) {
             return {};
         }
         auto* const native_device = as_device(device);
-        const auto path = read_pnp_path(native_device);
-        return describe_windows_input(*native_device,
-            runtime_version_,
-            path.has_value() ? std::string_view{path.value} : std::string_view{});
+        auto path_view = cached_pnp_path;
+        std::string owned_path;
+        if (path_view.empty()) {
+            auto path = read_checked_pnp_path(*native_device);
+            if (path.has_value()) {
+                owned_path = std::move(path.value);
+                path_view = owned_path;
+            }
+        }
+        return describe_windows_input(*native_device, runtime_version_, path_view, capture_gyro)
+            .profile;
     }
 
     [[nodiscard]] std::optional<history_detail::source_clock_sample>
@@ -363,7 +360,7 @@ public:
             .right_trigger_rumble = (rumble & gameinput::GameInputRumbleRightTrigger) != 0,
         });
 
-        result.pnp_path_utf8 = read_pnp_path(native_device);
+        result.pnp_path_utf8 = read_checked_pnp_path(*native_device);
         auto haptic_endpoint = read_haptic_endpoint(native_device);
         if (!haptic_endpoint.has_value()) {
             return std::unexpected(haptic_endpoint.error());
@@ -458,51 +455,6 @@ private:
         return native_callback_token{token};
     }
 
-    // A callback can carry both lanes. Current reads extract only the requested lane.
-    [[nodiscard]] static reading_parts extract_parts(gameinput::IGameInputReading& reading,
-        const native_input_profile& profile,
-        std::optional<native_reading_lane> lane,
-        bool capture_touch_click = true,
-        bool capture_pointer_contacts = false) noexcept {
-        reading_parts result{};
-        result.source_timestamp_us = reading.GetTimestamp();
-        result.observation_qpc = observation_qpc();
-
-        constexpr auto touch_kind = static_cast<std::uint32_t>(gameinput::GameInputKindTouch);
-        constexpr auto legacy_kinds =
-            static_cast<std::uint32_t>(gameinput::GameInputKindGamepad) |
-            static_cast<std::uint32_t>(gameinput::GameInputKindSystemButton);
-        // Skip the extra GameInput call on the callback path without pointer capture.
-        const auto input_kind =
-            capture_pointer_contacts ? static_cast<std::uint32_t>(reading.GetInputKind()) : 0U;
-        const bool includes_touch = (input_kind & touch_kind) != 0U;
-        const bool suppress_discrete = !lane.has_value() && capture_pointer_contacts &&
-                                       !capture_touch_click && (input_kind & legacy_kinds) == 0U;
-        if (capture_pointer_contacts && includes_touch) {
-            result.pointer_contacts = touch_reading_detail::read_surface_contacts(reading, profile);
-        }
-
-        if (!suppress_discrete &&
-            lane.value_or(native_reading_lane::gamepad) == native_reading_lane::gamepad) {
-            gameinput::GameInputGamepadState state{};
-            if (reading.GetGamepadState(&state)) {
-                result.pad = map_gamepad_state(state);
-            }
-            if (capture_touch_click && profile.touch_enabled()) {
-                const auto* const pointer_contacts =
-                    result.pointer_contacts.has_value() ? &*result.pointer_contacts : nullptr;
-                result.touch = read_touch_observation(reading, profile, pointer_contacts);
-            }
-        }
-        if (!suppress_discrete && lane != native_reading_lane::gamepad) {
-            gameinput::GameInputSystemButtons buttons{};
-            if (reading.GetSystemButtonState(&buttons)) {
-                result.guide = (buttons & gameinput::GameInputSystemButtonGuide) != 0;
-            }
-        }
-        return result;
-    }
-
     static void CALLBACK on_device_event(gameinput::GameInputCallbackToken callback_token,
         void* context,
         gameinput::GameInputDeviceEvent event,
@@ -525,11 +477,11 @@ private:
         auto const* callback_context = static_cast<native_reading_callback_context*>(context);
         if (callback_context != nullptr && callback_context->deliver != nullptr &&
             reading != nullptr) {
-            const auto parts = extract_parts(*reading,
+            const auto parts = extract_reading_parts(*reading,
                 callback_context->input_profile,
                 std::nullopt,
-                callback_context->capture_touch_click,
-                callback_context->capture_pointer_contacts);
+                callback_context->capture,
+                observation_qpc);
             callback_context->deliver(callback_context->owner, parts);
         }
     }
@@ -543,39 +495,6 @@ private:
     template <typename T>
     [[nodiscard]] static metadata_field<T> unavailable() {
         return metadata_field<T>{.availability = metadata_availability::unavailable};
-    }
-
-    [[nodiscard]] static metadata_field<std::string> read_pnp_path(
-        gameinput::IGameInputDevice* device) {
-        const auto required = device->GetPnpPath(0U, nullptr);
-        if (required == 0U) {
-            return unavailable<std::string>();
-        }
-        if (required > max_pnp_path_utf8_bytes + 1U) {
-            return metadata_field<std::string>{
-                .availability = metadata_availability::capacity_exceeded};
-        }
-
-        std::string path(required, '\0');
-        const auto returned = device->GetPnpPath(required, path.data());
-        if (returned == 0U || returned > required) {
-            return unavailable<std::string>();
-        }
-        const auto view = std::string_view{path.data(), returned};
-        const auto length = view.find('\0');
-        if (length == std::string_view::npos) {
-            return metadata_field<std::string>{
-                .availability = metadata_availability::capacity_exceeded};
-        }
-        if (length > max_pnp_path_utf8_bytes) {
-            return metadata_field<std::string>{
-                .availability = metadata_availability::capacity_exceeded};
-        }
-        path.resize(length);
-        if (path.empty()) {
-            return metadata_field<std::string>{.availability = metadata_availability::not_present};
-        }
-        return available(std::move(path));
     }
 
     [[nodiscard]] static native_result<metadata_field<std::u16string>> read_haptic_endpoint(

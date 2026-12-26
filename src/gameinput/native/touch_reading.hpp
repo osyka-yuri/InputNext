@@ -13,8 +13,8 @@ namespace inputnext::gameinput_detail {
 
 namespace touch_reading_detail {
 
-[[nodiscard]] inline input::pointer_contacts_observation read_surface_contacts(
-    GameInput::v4::IGameInputReading& reading,
+template <typename Reading>
+[[nodiscard]] inline input::pointer_contacts_observation read_surface_contacts(Reading& reading,
     const native_input_profile& profile) noexcept {
     input::pointer_contacts_observation contacts{};
     contacts.source_timestamp = reading.GetTimestamp();
@@ -45,7 +45,8 @@ namespace touch_reading_detail {
     return contacts;
 }
 
-inline void read_coordinates(GameInput::v4::IGameInputReading& reading,
+template <typename Reading>
+inline void read_coordinates(Reading& reading,
     const native_input_profile& profile,
     input::touch_observation& touch,
     const input::pointer_contacts_observation* pointer_contacts) noexcept {
@@ -72,8 +73,8 @@ inline void read_coordinates(GameInput::v4::IGameInputReading& reading,
 
 // Read click and optional coordinates from one retained GameInput reading. Missing or malformed
 // optional coordinates do not invalidate an otherwise observed mechanical click.
-[[nodiscard]] inline input::touch_observation read_touch_observation(
-    GameInput::v4::IGameInputReading& reading,
+template <typename Reading>
+[[nodiscard]] inline input::touch_observation read_touch_observation(Reading& reading,
     const native_input_profile& profile,
     const input::pointer_contacts_observation* pointer_contacts = nullptr) noexcept {
     constexpr std::uint32_t button_capacity = 64U;

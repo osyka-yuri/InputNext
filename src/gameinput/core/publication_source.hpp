@@ -3,6 +3,7 @@
 #include "gameinput/core/discrete_input_tracker.hpp"
 #include "gameinput/history/capture.hpp"
 #include "gameinput/reading_parts.hpp"
+#include "input/gyro_tracker.hpp"
 #include "input/pointer_intent.hpp"
 #include "input/pointer_tracker.hpp"
 #include "input/sources.hpp"
@@ -129,11 +130,14 @@ private:
         system_input_seed_ticket system_input_ticket,
         accepted_capture& capture);
     [[nodiscard]] bool observe_pointer_locked(const reading_parts& parts,
+        bool accept_pad,
         input::pointer_intent& intent) noexcept;
     [[nodiscard]] bool observe_touch_pointer_locked(input::pointer_tracker& tracker,
         const reading_parts& parts,
         input::pointer_intent& intent) const noexcept;
     void publish_deferred_tap(const input::deferred_tap& tap) const noexcept;
+    [[nodiscard]] std::optional<input::pointer_intent>
+    observe_gyro_locked(const reading_parts& parts, bool accept_pad) noexcept;
     void invalidate_pointer_locked() noexcept;
     void publish_pointer_intent(const input::pointer_intent& intent,
         std::uint64_t observation_qpc) noexcept;
@@ -184,6 +188,7 @@ private:
     std::unique_ptr<discrete_input_tracker> discrete_input_tracker_;
     system_input::input_sink* system_input_sink_{};
     std::optional<input::pointer_tracker> pointer_tracker_;
+    std::optional<input::gyro_tracker> gyro_tracker_;
     std::uint64_t system_connection_{};
     std::uint64_t pointer_generation_{};
     bool touch_enabled_{};

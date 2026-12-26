@@ -57,6 +57,8 @@ public:
 
     void reset(std::uint64_t cut) noexcept;
     [[nodiscard]] pointer_intent invalidate() noexcept;
+    // Cancel touch and reject observations through the latest timestamp owned by another source.
+    [[nodiscard]] pointer_intent suppress_until(std::uint64_t timestamp) noexcept;
     [[nodiscard]] pointer_intent observe(const pointer_contacts_observation& observation) noexcept;
     [[nodiscard]] pointer_intent observe_click(std::uint64_t timestamp,
         std::optional<bool> pressed) noexcept;

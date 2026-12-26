@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gameinput/input_profile.hpp"
+#include "gameinput/reading_capture.hpp"
 #include "gameinput/reading_parts.hpp"
 #include "history/reader_observation.hpp"
 #include "input/touch_resolver.hpp"
@@ -14,6 +15,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <string_view>
 
 namespace inputnext::gameinput_detail {
 
@@ -62,8 +64,7 @@ struct native_reading_callback_context final {
     // Frozen for the lifetime of the registered callback. The native adapter uses this only to
     // choose which cached reading views to extract; it never qualifies a device from this value.
     native_input_profile input_profile{};
-    bool capture_touch_click{};
-    bool capture_pointer_contacts{};
+    reading_capture capture{};
 };
 
 enum class native_reading_lane : std::uint8_t {
@@ -139,8 +140,12 @@ public:
 
     // Default remains the unqualified gamepad-only profile. Windows may inspect capabilities,
     // but a native grant requires an explicit, independently qualified profile.
-    [[nodiscard]] virtual native_input_profile describe_input(native_device_handle device) {
+    [[nodiscard]] virtual native_input_profile describe_input(native_device_handle device,
+        bool capture_gyro,
+        std::string_view cached_pnp_path) {
         static_cast<void>(device);
+        static_cast<void>(capture_gyro);
+        static_cast<void>(cached_pnp_path);
         return {};
     }
 

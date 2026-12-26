@@ -3,6 +3,7 @@
 #include "gameinput/core/discrete_input_tracker.hpp"
 #include "gameinput/history/capture.hpp"
 #include "gameinput/input_profile.hpp"
+#include "gameinput/reading_capture.hpp"
 #include "gameinput/reading_parts.hpp"
 #include "input/pointer_intent.hpp"
 #include "input/pointer_tracker.hpp"
@@ -81,12 +82,16 @@ publication_source::publication_source(publication_epoch_seed seed,
       touch_epoch_(seed.touch_epoch),
       system_input_sink_(system_input),
       touch_enabled_(mappings.has_touch_routes() && profile.touch_enabled()) {
-    const bool tracks_contacts = mappings.uses_touchpad_contacts() && profile.pointer_capable();
-    if (system_input != nullptr && (mappings.has_discrete_system_routes() || tracks_contacts)) {
+    const auto capture = select_reading_capture(mappings, profile);
+    if (system_input != nullptr &&
+        (mappings.has_discrete_system_routes() || capture.pointer_contacts || capture.gyro)) {
         discrete_input_tracker_.reset(
             new (std::nothrow) discrete_input_tracker{*system_input, history_.projection()});
     }
-    if (discrete_input_tracker_ != nullptr && tracks_contacts) {
+    if (discrete_input_tracker_ != nullptr && capture.gyro) {
+        gyro_tracker_.emplace(mappings.gyro());
+    }
+    if (discrete_input_tracker_ != nullptr && capture.pointer_contacts) {
         const auto& system_routes = history_.projection();
         input::pointer_tracking_options options{
             .cursor_enabled = mappings.touchpad_cursor_enabled(),
@@ -143,7 +148,7 @@ publication_outcome publication_source::on_callback(const reading_parts& parts,
         outcome != publication_outcome::revision_exhausted &&
         outcome != publication_outcome::epoch_exhausted) {
         // A callback may contain only pointer input. Observe it after any discrete baseline.
-        pointer_observed = observe_pointer_locked(parts, intent);
+        pointer_observed = observe_pointer_locked(parts, capture.pad, intent);
     }
     publish_pointer_intent(intent, parts.observation_qpc);
     if (capture.pending) {

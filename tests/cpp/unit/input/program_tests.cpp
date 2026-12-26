@@ -1,3 +1,4 @@
+#include "input/gyro_settings.hpp"
 #include "input/keyboard_key.hpp"
 #include "input/program.hpp"
 #include "input/system_bindings.hpp"
@@ -47,6 +48,30 @@ TEST_CASE("input.identity_projector_preserves_all_existing_fields", "[unit][inpu
         .right_trigger = 0.9F,
     };
     CHECK(project(physical_frame{.pad = state}, program::identity(), {}) == state);
+}
+
+TEST_CASE("input.gyro_program_requests_pointer_input_without_changing_ordinary_identity",
+    "[unit][input][gyro]") {
+    program_builder builder{program::identity()};
+    const gyro_settings settings{.enabled = true,
+        .activation = source::right_trigger,
+        .threshold = 0.7,
+        .sensitivity_x = 450.0,
+        .sensitivity_y = 510.0,
+        .invert_x = true,
+        .deadzone = 0.04};
+    builder.set_gyro(settings);
+    const auto mappings = required_value(builder.build());
+
+    CHECK(mappings.gyro() == settings);
+    CHECK(mappings.uses_pointer_input());
+    CHECK(!mappings.uses_touchpad_contacts());
+    CHECK(mappings.has_system_routes());
+    CHECK(mappings.needs_system_input());
+    CHECK(!mappings.is_identity());
+    CHECK(mappings.is_ordinary_identity());
+    CHECK(project(physical_frame{.pad = {.right_trigger = 0.8F}}, mappings, {}) ==
+          gamepad_state{.right_trigger = 0.8F});
 }
 
 TEST_CASE("input.projector_applies_simultaneous_routes_without_cascading", "[unit][input]") {
@@ -353,8 +378,29 @@ TEST_CASE("input.touchpad_cursor_option_does_not_create_physical_routes", "[unit
     CHECK(required_value(mappings).touchpad_cursor_enabled());
     CHECK_FALSE(required_value(mappings).has_system_routes());
     CHECK_FALSE(required_value(mappings).has_touch_routes());
+    CHECK(required_value(mappings).needs_system_input());
     CHECK_FALSE(required_value(mappings).is_identity());
     CHECK(required_value(mappings).is_ordinary_identity());
+}
+
+TEST_CASE("input.scroll_feature_requires_system_input_without_system_routes", "[unit][input]") {
+    program_builder builder{program::identity()};
+    builder.set_touchpad_scroll_enabled(true);
+    const auto mappings = builder.build();
+    REQUIRE(mappings.has_value());
+    CHECK(required_value(mappings).uses_touchpad_contacts());
+    CHECK_FALSE(required_value(mappings).has_system_routes());
+    CHECK(required_value(mappings).needs_system_input());
+}
+
+TEST_CASE("input.gesture_route_requires_system_input", "[unit][input]") {
+    program_builder builder{program::identity()};
+    REQUIRE(builder.set(source::swipe_left, route{.kind = target_kind::keyboard, .key = 0x3fU}));
+    const auto mappings = builder.build();
+    REQUIRE(mappings.has_value());
+    CHECK(required_value(mappings).uses_touchpad_contacts());
+    CHECK(required_value(mappings).has_system_routes());
+    CHECK(required_value(mappings).needs_system_input());
 }
 
 TEST_CASE("input.keyboard_route_validation_rejects_noncanonical_codes_and_thresholds",

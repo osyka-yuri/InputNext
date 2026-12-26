@@ -1,5 +1,6 @@
 #include "input_parser.hpp"
 
+#include "gyro_parser.hpp"
 #include "input/gestures/types.hpp"
 #include "input/program.hpp"
 #include "input_control_names.hpp"
@@ -184,6 +185,7 @@ struct input_fields final {
     const toml::node* touchpad_cursor{};
     const toml::node* touchpad_scroll{};
     const toml::node* touchpad_swipes{};
+    const toml::node* gyro{};
 };
 
 [[nodiscard]] input_fields read_input_fields(const toml::table& table,
@@ -201,6 +203,8 @@ struct input_fields final {
             fields.touchpad_scroll = &value;
         } else if (name == "touchpad_swipes") {
             fields.touchpad_swipes = &value;
+        } else if (name == "gyro") {
+            fields.gyro = &value;
         } else {
             diagnostics.push_back(
                 located_diagnostic(value, "Unknown input field: '" + std::string(name) + "'"));
@@ -241,6 +245,11 @@ program parse_input(const toml::node& source_node, std::vector<diagnostic>& diag
         }
     }
     apply_swipe_settings(fields.touchpad_swipes, builder, diagnostics);
+    if (fields.gyro != nullptr && fields.layout != nullptr) {
+        if (const auto settings = parse_gyro_settings(*fields.gyro, *fields.layout, diagnostics)) {
+            builder.set_gyro(*settings);
+        }
+    }
     if (fields.remap != nullptr && fields.layout != nullptr) {
         has_double_tap = parse_remap(*fields.remap, *fields.layout, builder, diagnostics);
     }

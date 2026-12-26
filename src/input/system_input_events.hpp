@@ -2,9 +2,13 @@
 
 #include "system_bindings.hpp"
 
+#include <chrono>
 #include <cstdint>
 
 namespace inputnext::system_input {
+
+inline constexpr std::int32_t maximum_move_delta{1920};
+inline constexpr std::chrono::milliseconds motion_maximum_age{20};
 
 enum class frame_kind : std::uint8_t {
     baseline,

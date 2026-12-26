@@ -37,7 +37,6 @@ constexpr std::size_t reset_publish_attempt_limit{8U};
 constexpr DWORD frame_write_timeout_ms{50U};
 constexpr DWORD close_write_timeout_ms{50U};
 constexpr auto discrete_max_age = std::chrono::milliseconds{250};
-constexpr auto motion_max_age = std::chrono::milliseconds{20};
 static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
 static_assert(std::atomic<bool>::is_always_lock_free);
 static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
@@ -108,7 +107,7 @@ void report_failure(const failure_diagnostic diagnostic) noexcept {
     switch (event.kind) {
     case frame_kind::move:
     case frame_kind::scroll:
-        return is_fresh(event, frequency, motion_max_age);
+        return is_fresh(event, frequency, motion_maximum_age);
     case frame_kind::baseline:
     case frame_kind::pointer_ready:
         return is_fresh(event, frequency, discrete_max_age);

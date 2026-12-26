@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gestures/types.hpp"
+#include "gyro_settings.hpp"
 #include "sources.hpp" // IWYU pragma: export
 #include "system_bindings.hpp"
 
@@ -119,11 +120,14 @@ public:
     [[nodiscard]] bool has_touch_chords() const noexcept;
     [[nodiscard]] bool has_system_routes() const noexcept;
     [[nodiscard]] bool has_discrete_system_routes() const noexcept;
+    [[nodiscard]] bool needs_system_input() const noexcept;
     [[nodiscard]] bool touchpad_cursor_enabled() const noexcept;
     [[nodiscard]] bool touchpad_scroll_enabled() const noexcept;
     [[nodiscard]] bool tap_drag_enabled() const noexcept;
     [[nodiscard]] bool uses_touchpad_contacts() const noexcept;
+    [[nodiscard]] bool uses_pointer_input() const noexcept;
     [[nodiscard]] const gesture_motion_settings& swipes() const noexcept;
+    [[nodiscard]] const gyro_settings& gyro() const noexcept;
     [[nodiscard]] bool needs_gesture_click_observation() const noexcept;
     [[nodiscard]] bool is_identity() const noexcept;
 
@@ -174,6 +178,7 @@ private:
     bool touchpad_scroll_enabled_{};
     bool tap_drag_enabled_{};
     gesture_motion_settings swipes_{};
+    gyro_settings gyro_{};
     bool identity_{true};
     bool ordinary_identity_{true};
 };
@@ -193,6 +198,7 @@ public:
     void set_touchpad_scroll_enabled(bool enabled) noexcept;
     void set_tap_drag_enabled(bool enabled) noexcept;
     void set_swipe_settings(gesture_motion_settings settings) noexcept;
+    void set_gyro(gyro_settings settings) noexcept;
     [[nodiscard]] std::optional<program> build() const noexcept;
 
 private:

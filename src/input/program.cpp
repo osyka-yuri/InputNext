@@ -57,11 +57,15 @@ bool program::has_touch_chords() const noexcept {
 }
 
 bool program::has_system_routes() const noexcept {
-    return discrete_system_routes_ || gesture_routes_;
+    return discrete_system_routes_ || gesture_routes_ || gyro_.enabled;
 }
 
 bool program::has_discrete_system_routes() const noexcept {
     return discrete_system_routes_;
+}
+
+bool program::needs_system_input() const noexcept {
+    return has_discrete_system_routes() || uses_pointer_input();
 }
 
 bool program::touchpad_cursor_enabled() const noexcept {
@@ -80,8 +84,16 @@ bool program::uses_touchpad_contacts() const noexcept {
     return touchpad_cursor_enabled_ || touchpad_scroll_enabled_ || gesture_routes_;
 }
 
+bool program::uses_pointer_input() const noexcept {
+    return uses_touchpad_contacts() || gyro_.enabled;
+}
+
 const gesture_motion_settings& program::swipes() const noexcept {
     return swipes_;
+}
+
+const gyro_settings& program::gyro() const noexcept {
+    return gyro_;
 }
 
 bool program::needs_gesture_click_observation() const noexcept {

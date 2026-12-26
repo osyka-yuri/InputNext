@@ -86,6 +86,9 @@ TEST_CASE("input.gesture_double_tap_only_delays_matching_taps_and_cancels_on_los
     SECTION("pointer loss") {
         static_cast<void>(tracker.invalidate());
     }
+    SECTION("gyro takeover") {
+        static_cast<void>(tracker.suppress_until(60U));
+    }
     SECTION("new generation") {
         tracker.reset(60U);
     }

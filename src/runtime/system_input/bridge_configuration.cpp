@@ -23,7 +23,7 @@ std::optional<bridge_configuration> bridge_configuration::from_program(
     }
     catalogue.binding_count = static_cast<std::uint8_t>(bindings.size());
     catalogue.action_count = static_cast<std::uint8_t>(actions.size());
-    catalogue.pointer_enabled = mappings.touchpad_cursor_enabled();
+    catalogue.pointer_enabled = mappings.touchpad_cursor_enabled() || mappings.gyro().enabled;
     catalogue.scroll_enabled = mappings.touchpad_scroll_enabled();
     catalogue.drag_enabled = mappings.tap_drag_enabled();
     std::ranges::copy(bindings, catalogue.bindings.begin());

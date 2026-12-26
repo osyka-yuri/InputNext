@@ -2,6 +2,7 @@
 
 #include "gameinput/core/discrete_input_tracker.hpp"
 #include "gameinput/reading_parts.hpp"
+#include "input/gyro_tracker.hpp"
 #include "input/pointer_intent.hpp"
 #include "input/pointer_tracker.hpp"
 #include "input/program.hpp"
@@ -156,25 +157,36 @@ bool publication_source::has_discrete_input_tracker() const noexcept {
 }
 
 bool publication_source::has_pointer_tracker() const noexcept {
-    return pointer_tracker_.has_value();
+    return pointer_tracker_.has_value() || gyro_tracker_.has_value();
 }
 
 bool publication_source::needs_pointer_clock(const std::uint64_t generation) const noexcept {
     std::scoped_lock lock{mutex_};
-    return pointer_generation_ != generation ||
+    return pointer_generation_ != generation || (gyro_tracker_ && gyro_tracker_->engaged()) ||
            (pointer_tracker_ && pointer_tracker_->awaiting_second_tap());
 }
 
 bool publication_source::service_pointer_clock(const pointer_clock_sample sample) noexcept {
     std::scoped_lock lock{mutex_};
-    if (closed_ || !pointer_tracker_ || sample.generation == 0U || sample.timestamp_us == 0U ||
+    if (closed_ || !has_pointer_tracker() || sample.generation == 0U || sample.timestamp_us == 0U ||
         system_connection_ == 0U || discrete_input_tracker_->generation() != sample.generation) {
         return false;
     }
     if (pointer_generation_ != sample.generation) {
-        pointer_tracker_->reset(sample.timestamp_us);
+        if (pointer_tracker_) {
+            pointer_tracker_->reset(sample.timestamp_us);
+        }
+        if (gyro_tracker_) {
+            gyro_tracker_->reset(sample.timestamp_us);
+        }
         pointer_generation_ = sample.generation;
-    } else if (!callbacks_suspended_) {
+    } else if (gyro_tracker_ && gyro_tracker_->sensor_overdue(sample.timestamp_us)) {
+        // The clock was sampled outside the source lock. Recheck against the latest reading.
+        publish_pointer_intent(gyro_tracker_->invalidate(sample.timestamp_us), 0U);
+        if (pointer_tracker_) {
+            static_cast<void>(pointer_tracker_->suppress_until(sample.timestamp_us));
+        }
+    } else if (pointer_tracker_ && !callbacks_suspended_) {
         publish_deferred_tap(pointer_tracker_->expire_tap(sample.timestamp_us));
     }
     return true;
@@ -230,6 +242,9 @@ void publication_source::revoke_system_input_generation() noexcept {
     if (pointer_tracker_.has_value()) {
         pointer_tracker_->reset(0U);
     }
+    if (gyro_tracker_.has_value()) {
+        gyro_tracker_->reset(0U);
+    }
 }
 
 system_input_seed_ticket publication_source::before_system_input_seed() const noexcept {
@@ -260,17 +275,59 @@ void publication_source::seed_system_input(const system_input_seed_ticket ticket
 }
 
 bool publication_source::observe_pointer_locked(const reading_parts& parts,
+    const bool accept_pad,
     input::pointer_intent& intent) noexcept {
     if (callbacks_suspended_ || pointer_generation_ == 0U ||
         discrete_input_tracker_->generation() != pointer_generation_ ||
         !discrete_input_tracker_->baseline_established()) {
         return false;
     }
+    if (const auto gyro_intent = observe_gyro_locked(parts, accept_pad)) {
+        intent = *gyro_intent;
+        return intent.observation_accepted;
+    }
     return pointer_tracker_.has_value() &&
            observe_touch_pointer_locked(*pointer_tracker_, parts, intent);
 }
 
+std::optional<input::pointer_intent> publication_source::observe_gyro_locked(
+    const reading_parts& parts,
+    const bool accept_pad) noexcept {
+    if (!gyro_tracker_.has_value()) {
+        return std::nullopt;
+    }
+    const bool was_engaged = gyro_tracker_->engaged();
+    input::pointer_intent intent{};
+    if (parts.pad.has_value() || parts.gyro.has_value() || parts.gyro_failed) {
+        intent = gyro_tracker_->observe(input::gyro_observation{
+            .timestamp_us = parts.source_timestamp_us,
+            .observation_qpc = parts.observation_qpc,
+            .pad = accept_pad ? &pad_state_ : nullptr,
+            .velocity = parts.gyro.has_value() ? &*parts.gyro : nullptr,
+            .sensor_failed = parts.gyro_failed || (parts.pad.has_value() && !accept_pad),
+        });
+    } else if (gyro_tracker_->sensor_overdue(parts.source_timestamp_us)) {
+        // A touch-only reading can establish fresh neutral before the next maintenance pass.
+        publish_pointer_intent(gyro_tracker_->invalidate(parts.source_timestamp_us), 0U);
+        return std::nullopt;
+    }
+    if (!was_engaged && !gyro_tracker_->engaged()) {
+        return std::nullopt;
+    }
+    if (pointer_tracker_.has_value()) {
+        // A delayed release must not reopen the touch stream before the last gyro sample.
+        const auto touch = pointer_tracker_->suppress_until(parts.source_timestamp_us);
+        if (touch.kind == input::pointer_intent_kind::lost) {
+            publish_pointer_intent(touch, 0U);
+        }
+    }
+    return intent;
+}
+
 void publication_source::invalidate_pointer_locked() noexcept {
+    if (gyro_tracker_.has_value()) {
+        publish_pointer_intent(gyro_tracker_->invalidate(), 0U);
+    }
     if (pointer_tracker_.has_value()) {
         publish_pointer_intent(pointer_tracker_->invalidate(), 0U);
     }

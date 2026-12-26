@@ -12,7 +12,6 @@ namespace inputnext::system_input::wire {
 
 inline constexpr std::size_t header_size{64U};
 inline constexpr std::size_t max_frame_size{4096U};
-inline constexpr std::int32_t maximum_move_delta{1920};
 inline constexpr std::int16_t maximum_scroll_steps{273};
 
 inline constexpr std::uint32_t reason_bootstrap{1U};

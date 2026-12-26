@@ -1,4 +1,5 @@
 #include "gestures/types.hpp"
+#include "gyro_settings.hpp"
 #include "keyboard_key.hpp"
 #include "program.hpp"
 #include "program_internal.hpp"
@@ -390,6 +391,10 @@ void program_builder::set_swipe_settings(const gesture_motion_settings settings)
     value_.swipes_ = settings;
 }
 
+void program_builder::set_gyro(const gyro_settings settings) noexcept {
+    value_.gyro_ = settings;
+}
+
 std::optional<program> program_builder::build() const noexcept {
     const auto& tap = value_.rule_for(source::tap);
     const auto tap_actions =
@@ -403,7 +408,7 @@ std::optional<program> program_builder::build() const noexcept {
     const bool has_double_tap = std::ranges::any_of(gestures_, [](const gesture_rule& rule) {
         return rule.effect.action_count != 0U && rule.selector.gesture == gesture_type::double_tap;
     });
-    if (!valid_ || !valid_swipe_settings(value_.swipes_) ||
+    if (!valid_ || !valid_gyro_settings(value_.gyro_) || !valid_swipe_settings(value_.swipes_) ||
         (value_.tap_drag_enabled_ &&
             (!value_.touchpad_cursor_enabled_ || !tap_has_left_mouse || has_double_tap))) {
         return std::nullopt;
@@ -563,7 +568,7 @@ void program_builder::update_identity_flags(program& result) noexcept {
         }
     }
     result.identity_ &= !result.touchpad_cursor_enabled_ && !result.touchpad_scroll_enabled_ &&
-                        !result.gesture_routes_;
+                        !result.gyro_.enabled && !result.gesture_routes_;
 }
 
 } // namespace inputnext::input

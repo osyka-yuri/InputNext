@@ -5,6 +5,7 @@ add_library(inputnext_input STATIC
     gestures/rotation_gap.cpp
     gestures/routes.cpp
     gestures/types.cpp
+    gyro_tracker.cpp
     latest_value.cpp
     pointer_gestures.cpp
     pointer_tracker.cpp

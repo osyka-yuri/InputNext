@@ -32,25 +32,10 @@ constexpr std::array<std::uint32_t, 15U> dualsense_usb_button_labels{80U,
 constexpr std::uint32_t dualsense_usb_click_button = 13U;
 constexpr std::uint32_t maximum_controller_buttons = 64U;
 
-[[nodiscard]] bool matches_transport(const metadata_field<transport_metadata>& transport) noexcept {
-    if (!transport.has_value() || transport.value.value != physical_transport::usb) {
-        return false;
-    }
-    return transport.value.provenance == transport_provenance::native_bus_type ||
-           transport.value.provenance == transport_provenance::native_enumerator;
-}
-
 [[nodiscard]] bool matches_complete_descriptor(const input_qualification_facts& facts) noexcept {
     return facts.button_labels_complete && facts.button_count != 0U &&
            facts.button_count <= maximum_controller_buttons &&
            facts.button_labels.size() == facts.button_count;
-}
-
-[[nodiscard]] bool matches_dualsense_usb(const input_qualification_facts& facts) noexcept {
-    return facts.vendor_id.has_value() && facts.vendor_id.value == 0x054CU &&
-           facts.product_id.has_value() && facts.product_id.value == 0x0CE6U &&
-           facts.touch_surface_count == 1U && facts.touchpad_surface == qualified_touchpad &&
-           matches_transport(facts.transport);
 }
 
 [[nodiscard]] bool matches_button_layout(std::span<const std::uint32_t> labels) noexcept {
@@ -71,8 +56,19 @@ constexpr std::uint32_t maximum_controller_buttons = 64U;
 
 } // namespace
 
+bool matches_dualsense_usb(const input_qualification_facts& facts) noexcept {
+    const auto& transport = facts.transport;
+    return facts.vendor_id.has_value() && facts.vendor_id.value == 0x054CU &&
+           facts.product_id.has_value() && facts.product_id.value == 0x0CE6U &&
+           transport.has_value() && transport.value.value == physical_transport::usb &&
+           (transport.value.provenance == transport_provenance::native_bus_type ||
+               transport.value.provenance == transport_provenance::native_enumerator);
+}
+
 native_input_profile qualify_native_input(const input_qualification_facts& facts) noexcept {
     native_input_profile profile{};
+    const bool dualsense_usb = matches_dualsense_usb(facts);
+    profile.gyro_capable = dualsense_usb && facts.gamepad_supported && facts.gyrometer_supported;
     if (facts.runtime_version.has_value()) {
         const auto& version = facts.runtime_version.value;
         profile.runtime_version = {version.major, version.minor, version.build, version.revision};
@@ -88,7 +84,9 @@ native_input_profile qualify_native_input(const input_qualification_facts& facts
         profile.reason = input_fallback_reason::incoherent_reading;
         return profile;
     }
-    if (!matches_dualsense_usb(facts) || !matches_button_layout(facts.button_labels)) {
+    if (!dualsense_usb || facts.touch_surface_count != 1U ||
+        facts.touchpad_surface != qualified_touchpad ||
+        !matches_button_layout(facts.button_labels)) {
         return profile;
     }
 

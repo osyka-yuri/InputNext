@@ -3,6 +3,7 @@
 #include "gameinput/core/publication_source.hpp"
 #include "gameinput/input_profile.hpp"
 #include "gameinput/native/port.hpp"
+#include "gameinput/reading_capture.hpp"
 #include <inputnext/error.hpp>
 #include <inputnext/gameinput_runtime.hpp>
 #include <inputnext/source_lifetime.hpp>
@@ -13,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <string_view>
 #include <utility>
 
 namespace inputnext {
@@ -164,9 +166,15 @@ void gameinput_runtime::implementation::process_admission(owner_identity identit
 
     facts_attempted[index] = true;
     auto observed_facts = native->facts(device);
+    const auto cached_pnp_path =
+        observed_facts.has_value() && observed_facts->pnp_path_utf8.has_value()
+            ? std::string_view{observed_facts->pnp_path_utf8.value}
+            : std::string_view{};
+    const bool needs_input_profile =
+        input_program.has_touch_routes() || input_program.uses_pointer_input();
     const auto input_profile =
-        (input_program.has_touch_routes() || input_program.uses_touchpad_contacts())
-            ? native->describe_input(device)
+        needs_input_profile
+            ? native->describe_input(device, input_program.gyro().enabled, cached_pnp_path)
             : gameinput_detail::native_input_profile{};
     std::unique_ptr<source_lifetime> candidate;
     try {
@@ -218,13 +226,8 @@ void gameinput_runtime::implementation::process_admission(owner_identity identit
         auto& owner = owners[index];
         if (owner.generation == generation && owner.state == owner_phase::active) {
             owner.reading_context.input_profile = input_profile;
-            const bool capture_contacts =
-                input_program.uses_touchpad_contacts() && input_profile.pointer_capable();
-            owner.reading_context.capture_pointer_contacts = capture_contacts;
-            owner.reading_context.capture_touch_click =
-                input_profile.touch_enabled() &&
-                (input_program.has_touch_routes() ||
-                    (capture_contacts && input_program.needs_gesture_click_observation()));
+            owner.reading_context.capture =
+                gameinput_detail::select_reading_capture(input_program, input_profile);
         }
     }
 

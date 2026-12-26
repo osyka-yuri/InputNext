@@ -47,8 +47,8 @@ read_single_touchpad(gameinput::IGameInputDevice& device, std::uint32_t surface_
 }
 
 [[nodiscard]] input_qualification_facts device_facts(gameinput::IGameInputDevice& device,
+    gameinput::GameInputKind supported,
     const metadata_field<input_version>& runtime_version) noexcept {
-    const auto supported = device.GetSupportedInput();
     const auto touch_surface_count = device.GetTouchSurfaceCount();
     return {.runtime_version = runtime_version,
         .vendor_id = available(device.GetVendorId()),
@@ -94,28 +94,43 @@ metadata_field<input_version> loaded_input_runtime_version(HMODULE module) {
         .revision = LOWORD(version->dwFileVersionLS)});
 }
 
-native_input_profile describe_windows_input(gameinput::IGameInputDevice& device,
+windows_input_description describe_windows_input(gameinput::IGameInputDevice& device,
     const metadata_field<input_version>& runtime_version,
-    std::string_view pnp_path) {
+    std::string_view pnp_path,
+    bool capture_gyro) {
     constexpr std::size_t button_capacity = 64U;
-    auto facts = device_facts(device, runtime_version);
-    if (facts.button_count == 0U || facts.button_count > button_capacity) {
-        return qualify_native_input(facts);
-    }
-    std::array<gameinput::GameInputLabel, button_capacity> native_labels{};
-    const auto copied = device.GetControllerButtonLabels(facts.button_count, native_labels.data());
-    std::array<std::uint32_t, button_capacity> labels{};
-    const auto copied_count = std::min<std::size_t>(copied, labels.size());
-    for (std::size_t index = 0U; index < copied_count; ++index) {
-        labels[index] = static_cast<std::uint32_t>(native_labels[index]);
-    }
-    facts.button_labels_complete = copied == facts.button_count;
-    facts.button_labels = std::span{labels.data(), copied_count};
-    if (!pnp_path.empty()) {
+    const auto supported = device.GetSupportedInput();
+    auto facts = device_facts(device, supported, runtime_version);
+    const bool can_qualify_touch =
+        facts.button_count != 0U && facts.button_count <= button_capacity;
+    if ((capture_gyro || can_qualify_touch) && !pnp_path.empty()) {
         const auto metadata = metadata_detail::make_system_windows_metadata_os();
         facts.transport = metadata->inspect_exact_pnp_interface(pnp_path).transport;
     }
-    return qualify_native_input(facts);
+    std::array<std::uint32_t, button_capacity> labels{};
+    if (can_qualify_touch) {
+        std::array<gameinput::GameInputLabel, button_capacity> native_labels{};
+        const auto copied =
+            device.GetControllerButtonLabels(facts.button_count, native_labels.data());
+        const auto copied_count = std::min<std::size_t>(copied, labels.size());
+        for (std::size_t index = 0U; index < copied_count; ++index) {
+            labels[index] = static_cast<std::uint32_t>(native_labels[index]);
+        }
+        facts.button_labels_complete = copied == facts.button_count;
+        facts.button_labels = std::span{labels.data(), copied_count};
+    }
+    windows_input_description result{};
+    result.dualsense_usb = matches_dualsense_usb(facts);
+    result.sensor_input_advertised = (supported & gameinput::GameInputKindSensors) != 0U;
+    if (capture_gyro && result.dualsense_usb && result.sensor_input_advertised) {
+        gameinput::GameInputSensorsInfo sensors{};
+        if (device.GetSensorsInfo(&sensors)) {
+            result.supported_sensors = static_cast<std::uint32_t>(sensors.supportedSensors);
+            facts.gyrometer_supported = result.gyrometer_advertised();
+        }
+    }
+    result.profile = qualify_native_input(facts);
+    return result;
 }
 
 } // namespace inputnext::gameinput_detail

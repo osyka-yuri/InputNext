@@ -1,5 +1,7 @@
 add_executable(inputnext_gameinput_value_mapping_tests
     value_mapping_tests.cpp
+    reading_callback_tests.cpp
+    pnp_path_tests.cpp
     raw_output_result_tests.cpp
     raw_report_buffer_tests.cpp
 )

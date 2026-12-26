@@ -11,12 +11,12 @@
 #include <cstdint>
 #include <mutex>
 #include <optional>
+#include <utility>
 
 namespace inputnext {
 
 void gameinput_runtime::implementation::service_system_input_sources(maintenance_time now) {
-    if (system_input_sink == nullptr ||
-        (!input_program.has_system_routes() && !input_program.uses_touchpad_contacts())) {
+    if (system_input_sink == nullptr || !input_program.needs_system_input()) {
         return;
     }
 
@@ -26,7 +26,7 @@ void gameinput_runtime::implementation::service_system_input_sources(maintenance
         return;
     }
 
-    if (input_program.uses_touchpad_contacts()) {
+    if (input_program.uses_pointer_input()) {
         std::scoped_lock lock{table_gate};
         if (pointer_owner_generation != generation) {
             pointer_owner.reset();
@@ -76,8 +76,12 @@ gameinput_runtime::implementation::select_pointer_owner_locked() {
             current->reading_registration_inflight || current->registration_failed) {
             continue;
         }
+        // An enabled gyro profile prefers a qualified controller when choosing a new owner.
+        // The current grant keeps its selected controller while that source stays open.
         if (candidate == owners.end() ||
-            current->target.connection.value < candidate->target.connection.value) {
+            std::pair{!current->reading_context.capture.gyro, current->target.connection.value} <
+                std::pair{!candidate->reading_context.capture.gyro,
+                    candidate->target.connection.value}) {
             candidate = current;
         }
     }
@@ -91,8 +95,7 @@ gameinput_runtime::implementation::select_pointer_owner_locked() {
 }
 
 void gameinput_runtime::implementation::service_pointer_source(const std::uint64_t generation) {
-    if (system_input_sink == nullptr || !input_program.uses_touchpad_contacts() ||
-        generation == 0U) {
+    if (system_input_sink == nullptr || !input_program.uses_pointer_input() || generation == 0U) {
         return;
     }
 

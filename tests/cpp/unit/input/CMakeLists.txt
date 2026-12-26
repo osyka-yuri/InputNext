@@ -7,6 +7,7 @@ add_executable(inputnext_input_unit_tests
     gestures/rotation_tests.cpp
     gestures/timing_tests.cpp
     gestures/tracker_tests.cpp
+    gyro_tracker_tests.cpp
     pointer_tracker_tests.cpp
     program_tests.cpp
     touch_resolver_tests.cpp

@@ -105,6 +105,7 @@ struct native_input_profile final {
     std::uint32_t surface_height{};
     std::array<std::uint16_t, 4U> runtime_version{};
     physical_transport transport{physical_transport::unknown};
+    bool gyro_capable{};
 
     [[nodiscard]] constexpr bool touch_enabled() const noexcept {
         return callback_coherent && history != input_history_path::gamepad;

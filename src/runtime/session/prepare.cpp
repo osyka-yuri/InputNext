@@ -114,8 +114,7 @@ std::unique_ptr<native_session> native_session::implementation::prepare(
 
     auto state = std::make_unique<implementation>(dependencies.identity);
     state->qpc_frequency = query_qpc_frequency();
-    if (dependencies.profile_settings.input.has_system_routes() ||
-        dependencies.profile_settings.input.uses_touchpad_contacts()) {
+    if (dependencies.profile_settings.input.needs_system_input()) {
         try {
             state->system_input_bridge = system_input::bridge::create(
                 dependencies.runtime_library.parent_path() / L"inputnext-delivery.exe",

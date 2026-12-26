@@ -31,6 +31,7 @@
 #include <semaphore>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace inputnext::gameinput_test_support {
@@ -98,6 +99,8 @@ public:
         std::optional<native_device_facts> facts;
         std::optional<native_input_profile> input_profile;
         std::size_t input_profile_describe_calls{};
+        std::string input_profile_pnp_path;
+        bool input_profile_capture_gyro{};
         std::optional<reading_parts> gamepad_reading;
         std::optional<reading_parts> system_button_reading;
         std::shared_ptr<native_history_script> history_script;
@@ -326,14 +329,20 @@ public:
         return result;
     }
 
-    [[nodiscard]] native_input_profile describe_input(native_device_handle device) override {
+    [[nodiscard]] native_input_profile describe_input(native_device_handle device,
+        bool capture_gyro,
+        const std::string_view pnp_path) override {
         std::scoped_lock lock{mutex_};
         auto* const state = find_device(devices, device);
         if (state == nullptr) {
             return {};
         }
         ++state->input_profile_describe_calls;
-        return state->input_profile.value_or(native_input_profile{});
+        state->input_profile_pnp_path = pnp_path;
+        state->input_profile_capture_gyro = capture_gyro;
+        auto profile = state->input_profile.value_or(native_input_profile{});
+        profile.gyro_capable &= capture_gyro;
+        return profile;
     }
 
     [[nodiscard]] bool connected(native_device_handle device) noexcept override {
@@ -426,6 +435,18 @@ public:
         std::scoped_lock lock{mutex_};
         const auto* const state = find_device(devices, device);
         return state == nullptr ? 0U : state->input_profile_describe_calls;
+    }
+
+    [[nodiscard]] std::string input_profile_pnp_path(native_device_handle device) {
+        std::scoped_lock lock{mutex_};
+        const auto* const state = find_device(devices, device);
+        return state == nullptr ? std::string{} : state->input_profile_pnp_path;
+    }
+
+    [[nodiscard]] bool input_profile_capture_gyro(native_device_handle device) {
+        std::scoped_lock lock{mutex_};
+        const auto* const state = find_device(devices, device);
+        return state != nullptr && state->input_profile_capture_gyro;
     }
 
     [[nodiscard]] std::shared_ptr<rumble_test_controls> rumble_script() const noexcept {

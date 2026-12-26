@@ -130,6 +130,11 @@ pointer_intent pointer_tracker::invalidate() noexcept {
     return lose_pointer();
 }
 
+pointer_intent pointer_tracker::suppress_until(const std::uint64_t timestamp) noexcept {
+    cut_ = std::max({cut_, last_timestamp_, timestamp});
+    return phase_ == phase::awaiting_neutral ? pointer_intent{} : lose_pointer();
+}
+
 pointer_intent pointer_tracker::observe(const pointer_contacts_observation& observation) noexcept {
     if (observation.source_timestamp <= cut_ || observation.source_timestamp == last_timestamp_) {
         return {};

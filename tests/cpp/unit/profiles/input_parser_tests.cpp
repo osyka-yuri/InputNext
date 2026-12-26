@@ -321,6 +321,27 @@ strength = 0.75
           output::trigger_mode::feedback);
 }
 
+TEST_CASE("profiles.invalid_remap_discards_valid_gyro_and_cursor_settings", "[unit][profiles]") {
+    const auto parsed = parse_profile(R"(
+[input]
+layout = "playstation"
+remap = [
+    { from = "cross", to = "circle" },
+    { from = "unknown_source", to = "square" },
+]
+
+[input.gyro]
+enabled = true
+activation = "l2"
+
+[input.touchpad_cursor]
+enabled = true
+)");
+    REQUIRE(parsed.has_value());
+    CHECK(has_diagnostic(*parsed, "Unknown input remap source"));
+    CHECK(parsed->settings.input == program::defaults());
+}
+
 TEST_CASE("profiles.input_enforces_the_selected_layout_and_one_rule_array", "[unit][profiles]") {
     constexpr auto invalid_inputs = std::to_array<std::string_view>({
         "input = 'bad'",

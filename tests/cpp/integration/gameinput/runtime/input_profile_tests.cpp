@@ -1,9 +1,11 @@
 #include "gameinput/input_profile.hpp"
 #include "gameinput/native/port.hpp"
 #include "gameinput/reading_parts.hpp"
+#include "input/gyro_settings.hpp"
 #include "input/program.hpp"
 #include "input/touch_resolver.hpp"
 #include "test_support.hpp"
+#include <inputnext/device_metadata.hpp>
 #include <inputnext/device_registry.hpp>
 #include <inputnext/gameinput_runtime.hpp>
 #include <inputnext/gamepad_state.hpp>
@@ -12,6 +14,8 @@
 
 #include <chrono>
 #include <cstdint>
+#include <string>
+#include <utility>
 
 namespace {
 
@@ -124,6 +128,53 @@ TEST_CASE("gameinput.runtime.skips_touch_qualification_without_touch_routes",
     fixture.runtime->maintain(fixture.now + std::chrono::seconds{10});
     CHECK(fixture.native->input_profile_describe_calls(device) == 0U);
     CHECK(fixture.runtime->stop(fixture.now + std::chrono::seconds{10}).drained);
+}
+
+TEST_CASE("gameinput.runtime.gyro_only_admission_reuses_valid_pnp_facts",
+    "[integration][gameinput][input-profile][gyro]") {
+    input::program_builder builder{input::program::identity()};
+    builder.set_gyro(input::gyro_settings{.enabled = true});
+    const auto program = builder.build();
+    REQUIRE(program.has_value());
+
+    runtime_fixture fixture{program.value_or(input::program::identity())};
+    const auto device = handle(fixture.device_memory[0U]);
+    fixture.native->set_input_profile(device, native_input_profile{.gyro_capable = true});
+    auto facts = runtime_fixture::native_facts(u"endpoint");
+    facts.pnp_path_utf8 = metadata_field<std::string>{
+        .availability = metadata_availability::available,
+        .value = R"(\\?\usb#controller#instance)",
+    };
+    fixture.native->update_facts(device, std::move(facts));
+
+    REQUIRE(fixture.start().has_value());
+    fixture.connect(device);
+    fixture.maintain();
+
+    CHECK(fixture.native->input_profile_describe_calls(device) == 1U);
+    CHECK(fixture.native->input_profile_capture_gyro(device));
+    CHECK(fixture.native->input_profile_pnp_path(device) == R"(\\?\usb#controller#instance)");
+}
+
+TEST_CASE("gameinput.runtime.gyro_qualification_survives_facts_failure",
+    "[integration][gameinput][input-profile][gyro][failure]") {
+    input::program_builder builder{input::program::identity()};
+    builder.set_gyro(input::gyro_settings{.enabled = true});
+    const auto program = builder.build();
+    REQUIRE(program.has_value());
+
+    runtime_fixture fixture{program.value_or(input::program::identity())};
+    const auto device = handle(fixture.device_memory[0U]);
+    fixture.native->set_input_profile(device, native_input_profile{.gyro_capable = true});
+    fixture.native->fail_next_facts(1U);
+
+    REQUIRE(fixture.start().has_value());
+    fixture.connect(device);
+    fixture.maintain();
+
+    CHECK(fixture.native->input_profile_describe_calls(device) == 1U);
+    CHECK(fixture.native->input_profile_capture_gyro(device));
+    CHECK(fixture.native->input_profile_pnp_path(device).empty());
 }
 
 } // namespace

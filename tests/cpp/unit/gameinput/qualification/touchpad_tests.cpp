@@ -80,6 +80,38 @@ void require_gamepad_fallback(const input_qualification_facts& facts,
 
 } // namespace
 
+TEST_CASE("gameinput.qualification_gyro_requires_native_usb_and_is_independent_of_touch",
+    "[unit][gameinput][qualification][gyro]") {
+    auto facts = candidate_facts();
+    CHECK_FALSE(qualify_native_input(facts).gyro_capable);
+    facts.gyrometer_supported = true;
+    REQUIRE(qualify_native_input(facts).gyro_capable);
+
+    SECTION("missing touch descriptor still permits motion") {
+        facts.touchpad_surface.reset();
+        facts.transport.value.provenance = transport_provenance::native_enumerator;
+        const auto profile = qualify_native_input(facts);
+        CHECK(profile.gyro_capable);
+        CHECK_FALSE(profile.touch_enabled());
+    }
+    SECTION("heuristic USB identification") {
+        facts.transport.value.provenance = transport_provenance::pnp_path_heuristic;
+        CHECK_FALSE(qualify_native_input(facts).gyro_capable);
+    }
+    SECTION("Bluetooth") {
+        facts.transport.value.value = physical_transport::bluetooth;
+        CHECK_FALSE(qualify_native_input(facts).gyro_capable);
+    }
+    SECTION("different Sony product") {
+        facts.product_id.value ^= 1U;
+        CHECK_FALSE(qualify_native_input(facts).gyro_capable);
+    }
+    SECTION("sensor device without gamepad input") {
+        facts.gamepad_supported = false;
+        CHECK_FALSE(qualify_native_input(facts).gyro_capable);
+    }
+}
+
 TEST_CASE("gameinput.qualification_accepts_dualsense_usb_touchpad",
     "[unit][gameinput][qualification]") {
     auto facts = candidate_facts();
