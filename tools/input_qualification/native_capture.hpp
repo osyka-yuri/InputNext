@@ -3,6 +3,7 @@
 #include <GameInput.h>
 
 #include "capture_report.hpp"
+#include "gameinput_observation.hpp"
 #include "input/touch_resolver.hpp"
 #include "report.hpp"
 
@@ -13,14 +14,13 @@
 
 namespace inputnext::input_qualification::diagnostic {
 
-struct device_report;
-
 [[nodiscard]] std::uintptr_t canonical_identity(GameInput::v4::IGameInputReading& reading) noexcept;
 
 // Owns the reading chain while GameInput and the selected device are alive.
 class native_capture final {
 public:
-    native_capture() = default;
+    explicit native_capture(reading_options options = {}) noexcept : options_(options) {}
+
     ~native_capture() = default;
     native_capture(const native_capture&) = delete;
     native_capture& operator=(const native_capture&) = delete;
@@ -29,13 +29,15 @@ public:
 
     void advance(GameInput::v4::IGameInput& input,
         GameInput::v4::IGameInputDevice& device,
-        const device_report& descriptor);
+        const device_report& descriptor,
+        GameInput::v4::IGameInputReading& first_callback);
     void finish(GameInput::v4::IGameInput& input,
         GameInput::v4::IGameInputDevice& device,
         const device_report& descriptor);
     [[nodiscard]] static native_capture read_tail(GameInput::v4::IGameInput& input,
         GameInput::v4::IGameInputDevice& device,
-        const device_report& descriptor);
+        const device_report& descriptor,
+        reading_options options);
 
     // Populate views after capture, while the records and their COM owners remain alive.
     [[nodiscard]] native_capture_view view(std::vector<reading_view>& records) const;
@@ -44,6 +46,7 @@ private:
     enum class walk_state : std::uint8_t {
         not_started,
         seed_unavailable,
+        first_callback_unavailable,
         walking,
         complete,
         capacity_exhausted,
@@ -69,7 +72,8 @@ private:
 
     void seed(GameInput::v4::IGameInput& input,
         GameInput::v4::IGameInputDevice& device,
-        const device_report& descriptor);
+        const device_report& descriptor,
+        GameInput::v4::IGameInputReading& first_callback);
     [[nodiscard]] bool pump(GameInput::v4::IGameInput& input,
         GameInput::v4::IGameInputDevice& device,
         const device_report& descriptor);
@@ -78,6 +82,7 @@ private:
 
     std::vector<record> frames_;
     input::touch_resolver resolver_;
+    reading_options options_{};
     native_order_diagnostics order_{};
     std::int32_t seed_hresult_{};
     std::int32_t last_hresult_{};

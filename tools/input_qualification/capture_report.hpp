@@ -1,7 +1,9 @@
 #pragma once
 
+#include "capture_outcome.hpp"
 #include "report.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <iosfwd>
@@ -10,11 +12,13 @@
 
 namespace inputnext::input_qualification::diagnostic {
 
-inline constexpr std::uint32_t max_callback_records = 8192U;
-inline constexpr std::uint32_t max_native_capture_records = 8192U;
+// Leave headroom for a full 60-second capture at the measured USB rate of 250 Hz.
+inline constexpr std::uint32_t max_callback_records = 16'384U;
+inline constexpr std::uint32_t max_native_capture_records = max_callback_records;
 inline constexpr std::uint32_t max_native_tail_records = 256U;
 
 struct device_report;
+class gyroscope_capture;
 
 struct native_order_diagnostics final {
     std::uint64_t identity_failures{};
@@ -29,6 +33,8 @@ struct reading_view final {
 
 struct native_capture_view final {
     std::span<const reading_view> frames;
+    std::uint32_t filter_input_kind{};
+    bool gyro_diagnostics{};
     bool truncated{};
     std::string_view stop_reason;
     std::int32_t seed_hresult{};
@@ -41,6 +47,9 @@ struct native_capture_view final {
 
 struct callback_capture_view final {
     std::span<const reading_view> records;
+    std::uint32_t filter_input_kind{};
+    bool gyroscope_mode{};
+    bool touch_diagnostics{};
     std::uint64_t drops{};
     std::uint64_t missing_gamepad{};
     std::uint64_t short_button_state{};
@@ -49,14 +58,17 @@ struct callback_capture_view final {
 
 struct report_context final {
     std::uint32_t capture_seconds{};
+    capture_status status{};
+    std::chrono::microseconds startup_wait{};
+    std::chrono::microseconds callback_span{};
     std::string_view sdk_version;
     std::string_view runtime_file_version;
     std::string_view runtime_path;
     std::string_view architecture;
-    std::uint64_t registration_errors{};
     std::uint64_t device_event_drops{};
     bool raw_usb_requested{};
     const device_report* device{};
+    const gyroscope_capture* gyro{};
     callback_capture_view callbacks{};
     native_capture_view native_forward{};
     native_capture_view native_tail{};

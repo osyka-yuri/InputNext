@@ -34,8 +34,42 @@ struct raw_touch_capture_analysis final {
     std::uint64_t contacts{};
 };
 
+struct timestamp_gap_analysis final {
+    std::uint64_t intervals{};
+    std::uint64_t maximum_us{};
+};
+
+struct trigger_transition_analysis final {
+    std::uint64_t held_samples{};
+    std::uint64_t released_samples{};
+    std::uint64_t press_edges{};
+    std::uint64_t release_edges{};
+};
+
+struct gyro_callback_analysis final {
+    std::uint64_t gamepad_kind_samples{};
+    std::uint64_t sensor_kind_samples{};
+    std::uint64_t sensor_only_samples{};
+    std::uint64_t kind_cooccurrence_samples{};
+    std::uint64_t gamepad_getter_attempts{};
+    std::uint64_t gamepad_getter_successes{};
+    std::uint64_t gamepad_kind_getter_successes{};
+    std::uint64_t sensor_getter_attempts{};
+    std::uint64_t sensor_getter_successes{};
+    std::uint64_t finite_sensor_payloads{};
+    std::uint64_t gamepad_sensor_getter_successes{};
+    std::uint64_t gamepad_finite_sensor_payloads{};
+    trigger_transition_analysis left_trigger{};
+    timestamp_gap_analysis callback_gaps{};
+    timestamp_gap_analysis gamepad_getter_gaps{};
+    timestamp_gap_analysis sensor_getter_gaps{};
+    timestamp_gap_analysis finite_sensor_payload_gaps{};
+    timestamp_gap_analysis cooccurring_getter_gaps{};
+};
+
 struct capture_analysis final {
     callback_capture_analysis callbacks{};
+    gyro_callback_analysis gyro_callbacks{};
     bool callback_unlabeled_activity{};
     bool native_unlabeled_activity{};
     capture_overlap_analysis forward_overlap{};

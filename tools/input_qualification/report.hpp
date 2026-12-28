@@ -48,6 +48,10 @@ struct reading_sample final {
     std::uint64_t timestamp{};
     std::uint32_t input_kind{};
     bool gamepad_available{};
+    bool gamepad_getter_attempted{};
+    bool controller_buttons_attempted{};
+    bool sensor_getter_attempted{};
+    bool sensor_state_available{};
     std::uint32_t gamepad_buttons{};
     float left_trigger{};
     float right_trigger{};
@@ -55,6 +59,9 @@ struct reading_sample final {
     float left_thumbstick_y{};
     float right_thumbstick_x{};
     float right_thumbstick_y{};
+    float angular_velocity_x{};
+    float angular_velocity_y{};
+    float angular_velocity_z{};
     std::uint32_t reading_button_count{};
     std::uint32_t returned_button_count{};
     std::uint64_t button_bits{};

@@ -10,6 +10,7 @@ add_executable(inputnext_gameinput_probe_unit_tests
     hd_audio_evidence_tests.cpp
     hd_audio_candidate_tests.cpp
     input_qualification_tests.cpp
+    input_qualification_session_tests.cpp
     "${PROJECT_SOURCE_DIR}/tools/gameinput_probe/report.cpp"
     "${PROJECT_SOURCE_DIR}/tools/gameinput_probe/input/history/report.cpp"
     "${PROJECT_SOURCE_DIR}/tools/gameinput_probe/input/xinput/report.cpp"
@@ -26,6 +27,13 @@ add_executable(inputnext_gameinput_probe_unit_tests
     "${PROJECT_SOURCE_DIR}/tools/input_qualification/report.cpp"
 )
 target_link_libraries(inputnext_gameinput_probe_unit_tests PRIVATE Catch2::Catch2WithMain)
+if(INPUTNEXT_BUILD_GAMEINPUT)
+    target_sources(inputnext_gameinput_probe_unit_tests PRIVATE
+        input_qualification_capture_analysis_tests.cpp
+        "${PROJECT_SOURCE_DIR}/tools/input_qualification/capture_analysis.cpp"
+    )
+    target_link_libraries(inputnext_gameinput_probe_unit_tests PRIVATE inputnext_gameinput_sdk)
+endif()
 target_include_directories(inputnext_gameinput_probe_unit_tests PRIVATE
     "${PROJECT_SOURCE_DIR}/include"
     "${PROJECT_SOURCE_DIR}/src"

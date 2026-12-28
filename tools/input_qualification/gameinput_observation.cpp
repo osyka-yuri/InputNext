@@ -4,6 +4,8 @@
 #include "gameinput_observation.hpp"
 
 #include "dualsense_usb_touch_reading.hpp"
+#include "gameinput/native/pnp_path.hpp"
+#include "gameinput/native/reading_callback_kinds.hpp"
 #include "input/program.hpp"
 #include "input/touch_resolver.hpp"
 #include "report.hpp"
@@ -26,7 +28,10 @@ template <std::size_t Size, typename Getter>
     std::array<char, Size> buffer{};
     const auto returned =
         (device.*getter)(static_cast<std::uint32_t>(buffer.size()), buffer.data());
-    const auto length = std::min<std::size_t>(returned, buffer.size() - 1U);
+    auto length = std::min<std::size_t>(returned, buffer.size() - 1U);
+    if (length != 0U && buffer[length - 1U] == '\0') {
+        --length;
+    }
     return std::string{buffer.data(), length};
 }
 
@@ -208,7 +213,10 @@ device_report inspect_device(gameinput::IGameInputDevice& device, const bool raw
     device.GetFirmwareVersion(&report.firmware_version);
     report.display_name =
         read_device_string<512>(device, &gameinput::IGameInputDevice::GetDisplayName);
-    report.pnp_path = read_device_string<2048>(device, &gameinput::IGameInputDevice::GetPnpPath);
+    const auto pnp_path = gameinput_detail::read_checked_pnp_path(device);
+    if (pnp_path.has_value()) {
+        report.pnp_path = pnp_path.value;
+    }
     report.device_id = format_device_id(device);
     const auto buttons = device.GetControllerButtonCount();
     report.button_count = std::min(buttons, max_button_count);
@@ -228,26 +236,57 @@ device_report inspect_device(gameinput::IGameInputDevice& device, const bool raw
 
 reading_sample inspect_reading(gameinput::IGameInputReading& reading,
     const device_report& device,
-    input::touch_resolver* resolver) noexcept {
+    input::touch_resolver* resolver,
+    const reading_options options) noexcept {
     reading_sample sample{};
     sample.timestamp = reading.GetTimestamp();
     sample.input_kind = static_cast<std::uint32_t>(reading.GetInputKind());
-    gameinput::GameInputGamepadState gamepad{};
-    sample.gamepad_available = reading.GetGamepadState(&gamepad);
-    if (sample.gamepad_available) {
-        sample.gamepad_buttons = static_cast<std::uint32_t>(gamepad.buttons);
-        sample.left_trigger = gamepad.leftTrigger;
-        sample.right_trigger = gamepad.rightTrigger;
-        sample.left_thumbstick_x = gamepad.leftThumbstickX;
-        sample.left_thumbstick_y = gamepad.leftThumbstickY;
-        sample.right_thumbstick_x = gamepad.rightThumbstickX;
-        sample.right_thumbstick_y = gamepad.rightThumbstickY;
+    constexpr auto sensor_kind = static_cast<std::uint32_t>(gameinput::GameInputKindSensors);
+    constexpr auto controller_button_kind =
+        static_cast<std::uint32_t>(gameinput::GameInputKindControllerButton);
+    constexpr auto touch_kind = static_cast<std::uint32_t>(gameinput::GameInputKindTouch);
+    const bool capture_gyro = options.sensors();
+    const bool sensor_only =
+        capture_gyro && inputnext::gameinput_detail::is_sensor_only_gyro_reading(sample.input_kind);
+
+    if (!sensor_only) {
+        sample.gamepad_getter_attempted = true;
+        gameinput::GameInputGamepadState gamepad{};
+        sample.gamepad_available = reading.GetGamepadState(&gamepad);
+        if (sample.gamepad_available) {
+            sample.gamepad_buttons = static_cast<std::uint32_t>(gamepad.buttons);
+            sample.left_trigger = gamepad.leftTrigger;
+            sample.right_trigger = gamepad.rightTrigger;
+            sample.left_thumbstick_x = gamepad.leftThumbstickX;
+            sample.left_thumbstick_y = gamepad.leftThumbstickY;
+            sample.right_thumbstick_x = gamepad.rightThumbstickX;
+            sample.right_thumbstick_y = gamepad.rightThumbstickY;
+        }
     }
-    inspect_buttons(reading, sample);
-    if (device.raw_usb_mode_enabled) {
+
+    if (capture_gyro && (sample.input_kind & sensor_kind) != 0U) {
+        sample.sensor_getter_attempted = true;
+        gameinput::GameInputSensorsState sensors{};
+        sample.sensor_state_available = reading.GetSensorsState(&sensors);
+        if (sample.sensor_state_available) {
+            sample.angular_velocity_x = sensors.angularVelocityInRadPerSecX;
+            sample.angular_velocity_y = sensors.angularVelocityInRadPerSecY;
+            sample.angular_velocity_z = sensors.angularVelocityInRadPerSecZ;
+        }
+    }
+
+    const bool capture_touch_fields = options.touch_details && !sensor_only;
+    if (capture_touch_fields &&
+        (!capture_gyro || (sample.input_kind & controller_button_kind) != 0U)) {
+        sample.controller_buttons_attempted = true;
+        inspect_buttons(reading, sample);
+    }
+    if (capture_touch_fields && device.raw_usb_mode_enabled) {
         inspect_raw_touch(reading, sample);
     }
-    inspect_contacts(reading, device, sample);
+    if (capture_touch_fields && (!capture_gyro || (sample.input_kind & touch_kind) != 0U)) {
+        inspect_contacts(reading, device, sample);
+    }
     if (sample.raw_touch.attempted && resolver != nullptr) {
         const auto resolved =
             resolver->observe(to_resolver_observation(sample.raw_touch, sample.timestamp));

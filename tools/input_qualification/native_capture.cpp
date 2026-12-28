@@ -17,6 +17,7 @@ namespace inputnext::input_qualification::diagnostic {
 namespace {
 
 constexpr std::uint32_t max_native_batch_records = 32U;
+constexpr std::uint32_t max_seed_search_steps = 256U;
 
 } // namespace
 
@@ -38,7 +39,8 @@ void native_capture::release_reading::operator()(
 
 void native_capture::append(reading_owner reading, const device_report& descriptor, bool reverse) {
     const auto identity = canonical_identity(*reading);
-    const auto sample = inspect_reading(*reading, descriptor, reverse ? nullptr : &resolver_);
+    const auto sample =
+        inspect_reading(*reading, descriptor, reverse ? nullptr : &resolver_, options_);
     if (identity == 0U) {
         ++order_.identity_failures;
     }
@@ -58,19 +60,41 @@ void native_capture::append(reading_owner reading, const device_report& descript
 
 void native_capture::seed(gameinput::IGameInput& input,
     gameinput::IGameInputDevice& device,
-    const device_report& descriptor) {
+    const device_report& descriptor,
+    gameinput::IGameInputReading& first_callback) {
     if (state_ != walk_state::not_started) {
         return;
     }
     frames_.reserve(max_native_capture_records);
     gameinput::IGameInputReading* current{};
-    const auto result = input.GetCurrentReading(observation_kinds, &device, &current);
+    const auto result = input.GetCurrentReading(options_.kinds, &device, &current);
     seed_hresult_ = static_cast<std::int32_t>(result);
     last_hresult_ = seed_hresult_;
     reading_owner initial{current};
     if (FAILED(result) || initial == nullptr) {
         state_ = walk_state::seed_unavailable;
         return;
+    }
+    // Discovery can return a snapshot that is not a valid history cursor. Find the first
+    // callback independently in GameInput history, without inserting callback data into it.
+    state_ = walk_state::first_callback_unavailable;
+    const auto target = canonical_identity(first_callback);
+    if (target == 0U) {
+        return;
+    }
+    const auto first_timestamp = first_callback.GetTimestamp();
+    for (std::uint32_t steps = 0U; canonical_identity(*initial) != target; ++steps) {
+        if (steps == max_seed_search_steps || initial->GetTimestamp() < first_timestamp) {
+            return;
+        }
+        gameinput::IGameInputReading* previous{};
+        const auto status =
+            input.GetPreviousReading(initial.get(), options_.kinds, &device, &previous);
+        last_hresult_ = static_cast<std::int32_t>(status);
+        initial.reset(previous);
+        if (FAILED(status) || initial == nullptr) {
+            return;
+        }
     }
     append(std::move(initial), descriptor, false);
     state_ = walk_state::walking;
@@ -90,7 +114,7 @@ bool native_capture::pump(gameinput::IGameInput& input,
         }
         gameinput::IGameInputReading* next{};
         const auto result =
-            input.GetNextReading(frames_.back().reading.get(), observation_kinds, &device, &next);
+            input.GetNextReading(frames_.back().reading.get(), options_.kinds, &device, &next);
         last_hresult_ = static_cast<std::int32_t>(result);
         reading_owner next_reading{next};
         if (result == gameinput::GAMEINPUT_E_READING_NOT_FOUND && next_reading == nullptr) {
@@ -111,8 +135,9 @@ bool native_capture::pump(gameinput::IGameInput& input,
 
 void native_capture::advance(gameinput::IGameInput& input,
     gameinput::IGameInputDevice& device,
-    const device_report& descriptor) {
-    seed(input, device, descriptor);
+    const device_report& descriptor,
+    gameinput::IGameInputReading& first_callback) {
+    seed(input, device, descriptor, first_callback);
     static_cast<void>(pump(input, device, descriptor));
 }
 
@@ -128,11 +153,12 @@ void native_capture::finish(gameinput::IGameInput& input,
 
 native_capture native_capture::read_tail(gameinput::IGameInput& input,
     gameinput::IGameInputDevice& device,
-    const device_report& descriptor) {
-    native_capture tail;
+    const device_report& descriptor,
+    const reading_options options) {
+    native_capture tail{options};
     tail.frames_.reserve(max_native_tail_records);
     gameinput::IGameInputReading* current{};
-    const auto seed_result = input.GetCurrentReading(observation_kinds, &device, &current);
+    const auto seed_result = input.GetCurrentReading(options.kinds, &device, &current);
     tail.seed_hresult_ = static_cast<std::int32_t>(seed_result);
     tail.last_hresult_ = tail.seed_hresult_;
     reading_owner reading{current};
@@ -145,7 +171,7 @@ native_capture native_capture::read_tail(gameinput::IGameInput& input,
         tail.append(std::move(reading), descriptor, true);
         gameinput::IGameInputReading* previous{};
         const auto result = input.GetPreviousReading(tail.frames_.back().reading.get(),
-            observation_kinds,
+            options.kinds,
             &device,
             &previous);
         tail.last_hresult_ = static_cast<std::int32_t>(result);
@@ -169,6 +195,8 @@ native_capture_view native_capture::view(std::vector<reading_view>& records) con
             reading_view{.data = std::cref(frame.sample), .canonical_identity = frame.identity});
     }
     return {.frames = records,
+        .filter_input_kind = static_cast<std::uint32_t>(options_.kinds),
+        .gyro_diagnostics = options_.sensors(),
         .truncated =
             state_ == walk_state::capacity_exhausted || state_ == walk_state::tail_budget_exhausted,
         .stop_reason = stop_reason(),
@@ -186,8 +214,10 @@ std::string_view native_capture::stop_reason() const noexcept {
         return "not_started";
     case walk_state::seed_unavailable:
         return "initial_current_unavailable";
+    case walk_state::first_callback_unavailable:
+        return "first_callback_not_found_in_history";
     case walk_state::walking:
-        return "tracking_forward_from_initial_current";
+        return "tracking_forward_from_first_callback";
     case walk_state::complete:
         return "capture_completed_without_observed_history_loss";
     case walk_state::capacity_exhausted:

@@ -2,7 +2,9 @@
 
 #include "capture_analysis.hpp"
 #include "capture_report.hpp"
+#include "capture_window.hpp"
 #include "gameinput_observation.hpp"
+#include "gyroscope_capture.hpp"
 #include "report.hpp"
 
 #include <cmath>
@@ -17,7 +19,66 @@
 namespace inputnext::input_qualification::diagnostic {
 namespace {
 
-constexpr auto observation_filter = static_cast<std::uint32_t>(observation_kinds);
+void write_optional_float(std::ostream& output, const float value, const bool available) {
+    if (available && std::isfinite(value)) {
+        output << value;
+    } else {
+        output << "null";
+    }
+}
+
+void write_timestamp_gaps(std::ostream& output,
+    const std::string_view name,
+    const timestamp_gap_analysis& gaps) {
+    output << '"' << name << R"(":{"intervals":)" << gaps.intervals << R"(,"max_us":)";
+    if (gaps.intervals == 0U) {
+        output << "null}";
+    } else {
+        output << gaps.maximum_us << '}';
+    }
+}
+
+void write_gyro_callback_analysis(std::ostream& output,
+    const callback_capture_view& capture,
+    const gyro_callback_analysis& analysis) {
+    output << R"("gyro_runtime_callbacks":{"filter_input_kind":)" << capture.filter_input_kind
+           << R"(,"samples":)" << capture.records.size() << R"(,"gamepad_kind_samples":)"
+           << analysis.gamepad_kind_samples << R"(,"sensor_kind_samples":)"
+           << analysis.sensor_kind_samples << R"(,"sensor_only_samples":)"
+           << analysis.sensor_only_samples << R"(,"gamepad_and_sensor_kind_samples":)"
+           << analysis.kind_cooccurrence_samples << R"(,"gamepad_state_getter":{"attempted":)"
+           << analysis.gamepad_getter_attempts << R"(,"succeeded":)"
+           << analysis.gamepad_getter_successes << R"(,"failed":)"
+           << analysis.gamepad_getter_attempts - analysis.gamepad_getter_successes
+           << R"(},"sensor_state_getter":{"attempted":)" << analysis.sensor_getter_attempts
+           << R"(,"succeeded":)" << analysis.sensor_getter_successes << R"(,"failed":)"
+           << analysis.sensor_getter_attempts - analysis.sensor_getter_successes
+           << R"(,"finite_payloads":)" << analysis.finite_sensor_payloads
+           << R"(,"nonfinite_payloads":)"
+           << analysis.sensor_getter_successes - analysis.finite_sensor_payloads
+           << R"(},"gamepad_kind_state_getter":{"attempted":)" << analysis.gamepad_kind_samples
+           << R"(,"succeeded":)" << analysis.gamepad_kind_getter_successes << R"(,"failed":)"
+           << analysis.gamepad_kind_samples - analysis.gamepad_kind_getter_successes
+           << R"(},"cooccurring_successful_getters":)" << analysis.gamepad_sensor_getter_successes
+           << R"(,"cooccurring_finite_sensor_payloads":)" << analysis.gamepad_finite_sensor_payloads
+           << R"(,"left_trigger":{"threshold":0.5,"held_samples":)"
+           << analysis.left_trigger.held_samples << R"(,"released_samples":)"
+           << analysis.left_trigger.released_samples << R"(,"press_edges":)"
+           << analysis.left_trigger.press_edges << R"(,"release_edges":)"
+           << analysis.left_trigger.release_edges << R"(},"timestamp_gaps_us":{)";
+    write_timestamp_gaps(output, "callback", analysis.callback_gaps);
+    output << ',';
+    write_timestamp_gaps(output, "successful_gamepad_state_getter", analysis.gamepad_getter_gaps);
+    output << ',';
+    write_timestamp_gaps(output, "successful_sensor_state_getter", analysis.sensor_getter_gaps);
+    output << ',';
+    write_timestamp_gaps(output, "finite_sensor_payload", analysis.finite_sensor_payload_gaps);
+    output << ',';
+    write_timestamp_gaps(output,
+        "cooccurring_successful_getters",
+        analysis.cooccurring_getter_gaps);
+    output << "}},";
+}
 
 [[nodiscard]] std::string label_name(gameinput::GameInputLabel label) {
     if (label == gameinput::GameInputLabelTouchpadButton) {
@@ -43,47 +104,44 @@ constexpr auto observation_filter = static_cast<std::uint32_t>(observation_kinds
 void write_sample(std::ostream& output,
     const reading_sample& sample,
     std::uintptr_t identity,
-    const std::uint32_t order) {
+    const std::uint32_t order,
+    const bool gyro_diagnostics) {
     output << R"({"order":)" << order << R"(,"timestamp":)" << sample.timestamp
            << R"(,"input_kind":)" << sample.input_kind << R"(,"identity":)";
     inputnext::input_qualification::write_hex_json(output, static_cast<std::uint64_t>(identity));
-    output << R"(,"gamepad_available":)" << (sample.gamepad_available ? "true" : "false")
-           << R"(,"gamepad_buttons":)" << static_cast<std::uint32_t>(sample.gamepad_buttons)
+    output << R"(,"gamepad_available":)" << (sample.gamepad_available ? "true" : "false");
+    if (gyro_diagnostics) {
+        output << R"(,"gamepad_getter_attempted":)"
+               << (sample.gamepad_getter_attempted ? "true" : "false")
+               << R"(,"controller_buttons_attempted":)"
+               << (sample.controller_buttons_attempted ? "true" : "false")
+               << R"(,"sensor_getter_attempted":)"
+               << (sample.sensor_getter_attempted ? "true" : "false")
+               << R"(,"sensor_state_available":)"
+               << (sample.sensor_state_available ? "true" : "false");
+    }
+    output << R"(,"gamepad_buttons":)" << static_cast<std::uint32_t>(sample.gamepad_buttons)
            << R"(,"left_trigger":)";
-    if (std::isfinite(sample.left_trigger)) {
-        output << sample.left_trigger;
-    } else {
-        output << "null";
-    }
+    const bool legacy_gamepad_values = !gyro_diagnostics || sample.gamepad_available;
+    write_optional_float(output, sample.left_trigger, legacy_gamepad_values);
     output << R"(,"right_trigger":)";
-    if (std::isfinite(sample.right_trigger)) {
-        output << sample.right_trigger;
-    } else {
-        output << "null";
-    }
+    write_optional_float(output, sample.right_trigger, legacy_gamepad_values);
     output << R"(,"left_thumbstick_x":)";
-    if (std::isfinite(sample.left_thumbstick_x)) {
-        output << sample.left_thumbstick_x;
-    } else {
-        output << "null";
-    }
+    write_optional_float(output, sample.left_thumbstick_x, legacy_gamepad_values);
     output << R"(,"left_thumbstick_y":)";
-    if (std::isfinite(sample.left_thumbstick_y)) {
-        output << sample.left_thumbstick_y;
-    } else {
-        output << "null";
-    }
+    write_optional_float(output, sample.left_thumbstick_y, legacy_gamepad_values);
     output << R"(,"right_thumbstick_x":)";
-    if (std::isfinite(sample.right_thumbstick_x)) {
-        output << sample.right_thumbstick_x;
-    } else {
-        output << "null";
-    }
+    write_optional_float(output, sample.right_thumbstick_x, legacy_gamepad_values);
     output << R"(,"right_thumbstick_y":)";
-    if (std::isfinite(sample.right_thumbstick_y)) {
-        output << sample.right_thumbstick_y;
-    } else {
-        output << "null";
+    write_optional_float(output, sample.right_thumbstick_y, legacy_gamepad_values);
+    if (gyro_diagnostics) {
+        output << R"(,"angular_velocity_rad_per_sec":{"x":)";
+        write_optional_float(output, sample.angular_velocity_x, sample.sensor_state_available);
+        output << R"(,"y":)";
+        write_optional_float(output, sample.angular_velocity_y, sample.sensor_state_available);
+        output << R"(,"z":)";
+        write_optional_float(output, sample.angular_velocity_z, sample.sensor_state_available);
+        output << "}";
     }
     output << R"(,"reading_button_count":)" << sample.reading_button_count
            << R"(,"returned_button_count":)" << sample.returned_button_count
@@ -185,30 +243,45 @@ void write_device_details(std::ostream& output, const device_report& device) {
 
 void write_callback_capture(std::ostream& output,
     const callback_capture_view& capture,
-    const callback_capture_analysis& summary) {
-    output << R"("callback_capture":{"filter_input_kind":)" << observation_filter
+    const capture_analysis& analysis) {
+    output << R"("callback_capture":{"filter_input_kind":)" << capture.filter_input_kind
            << R"(,"samples":)" << capture.records.size() << R"(,"record_capacity":)"
            << max_callback_records << R"(,"truncated":)" << (capture.drops != 0U ? "true" : "false")
            << R"(,"dropped":)" << capture.drops << R"(,"missing_gamepad_getter":)"
            << capture.missing_gamepad << R"(,"short_controller_state":)"
            << capture.short_button_state << R"(,"contacts_over_cap":)" << capture.truncated_contacts
-           << R"(,"same_timestamp_distinct_readings":)" << summary.timestamp_collisions
-           << R"(,"timestamp_order_violations":)" << summary.timestamp_regressions
-           << R"(,"identity_failures":)" << summary.identity_failures << R"(,"records":[)";
+           << R"(,"same_timestamp_distinct_readings":)" << analysis.callbacks.timestamp_collisions
+           << R"(,"timestamp_order_violations":)" << analysis.callbacks.timestamp_regressions
+           << R"(,"identity_failures":)" << analysis.callbacks.identity_failures << ',';
+    if (capture.gyroscope_mode) {
+        write_gyro_callback_analysis(output, capture, analysis.gyro_callbacks);
+    }
+    output << R"("records":[)";
     for (std::uint32_t index = 0U; index < capture.records.size(); ++index) {
         if (index != 0U) {
             output << ',';
         }
         const auto& record = capture.records[index];
-        write_sample(output, record.data.get(), record.canonical_identity, index);
+        write_sample(output,
+            record.data.get(),
+            record.canonical_identity,
+            index,
+            capture.gyroscope_mode);
     }
     output << "]},\n";
 }
 
-void write_activity_summary(std::ostream& output, const capture_analysis& analysis) {
-    output << R"("unlabeled_button_activity":{"callback":)"
-           << (analysis.callback_unlabeled_activity ? "true" : "false") << R"(,"native":)"
-           << (analysis.native_unlabeled_activity ? "true" : "false") << "},\n";
+void write_activity_summary(std::ostream& output,
+    const capture_analysis& analysis,
+    const bool touch_diagnostics) {
+    output << R"("unlabeled_button_activity":{"callback":)";
+    if (touch_diagnostics) {
+        output << (analysis.callback_unlabeled_activity ? "true" : "false") << R"(,"native":)"
+               << (analysis.native_unlabeled_activity ? "true" : "false");
+    } else {
+        output << "null,\"native\":null";
+    }
+    output << "},\n";
 }
 
 void write_raw_touch_source_counts(std::ostream& output, const raw_touch_capture_analysis& counts) {
@@ -254,7 +327,7 @@ void write_native_history(std::ostream& output,
     const capture_analysis& analysis) {
     const inputnext::input_qualification::native_capture_summary capture_summary{
         .status = "forward_capture_stream",
-        .filter_input_kind = observation_filter,
+        .filter_input_kind = capture.filter_input_kind,
         .records = capture.frames.size(),
         .record_capacity = max_native_capture_records,
         .truncated = capture.truncated,
@@ -283,12 +356,13 @@ void write_native_history(std::ostream& output,
         write_sample(output,
             capture.frames[index].data.get(),
             capture.frames[index].canonical_identity,
-            static_cast<std::uint32_t>(index));
+            static_cast<std::uint32_t>(index),
+            capture.gyro_diagnostics);
     }
 
     const inputnext::input_qualification::native_capture_summary tail_summary{
         .status = "post_capture_backward_tail_diagnostic_only",
-        .filter_input_kind = observation_filter,
+        .filter_input_kind = tail.filter_input_kind,
         .records = tail.frames.size(),
         .record_capacity = max_native_tail_records,
         .truncated = tail.truncated,
@@ -315,7 +389,8 @@ void write_native_history(std::ostream& output,
         write_sample(output,
             tail.frames[index].data.get(),
             tail.frames[index].canonical_identity,
-            static_cast<std::uint32_t>(index));
+            static_cast<std::uint32_t>(index),
+            tail.gyro_diagnostics);
     }
 }
 
@@ -334,10 +409,18 @@ void write_report_header(std::ostream& output, const report_context& report) {
            << report.architecture << R"(",
 "capture_seconds":)"
            << report.capture_seconds << R"(,
+"capture_timing":{"startup_status":")"
+           << report.status.outcome().startup_status << R"(","startup_timeout_seconds":)"
+           << capture_window::startup_timeout.count() << R"(,"startup_wait_us":)"
+           << report.startup_wait.count() << R"(,"callback_span_us":)"
+           << report.callback_span.count() << R"(},
 "target_filter":{"vid":"054c","pid":"0ce6"},
-"instructions_shown":true,
+"instructions_shown":)"
+           << (report.status.initialized ? "true" : "false") << R"(,
 "registration_errors":)"
-           << report.registration_errors << R"(,
+           << report.status.registration_errors << R"(,
+"unregistration_errors":)"
+           << report.status.unregistration_errors << R"(,
 "device_event_drops":)"
            << report.device_event_drops;
     if (report.raw_usb_requested) {
@@ -347,11 +430,13 @@ void write_report_header(std::ostream& output, const report_context& report) {
 }
 
 void write_empty_device_report(std::ostream& output,
+    std::string_view qualification,
     const inputnext::input_qualification::bootstrap_measurement_summary& bootstrap_summary) {
     output << R"("device_status":"not_observed",
 "callback_capture":{"samples":0,"drops":0},
 "native_capture":{"status":"not_run_without_target"},
-"qualification":"inconclusive_no_matching_device_seen",
+"qualification":")"
+           << qualification << R"(",
 "bootstrap_measurement":)";
     inputnext::input_qualification::write_bootstrap_measurement_json(output, bootstrap_summary);
     output << "\n}\n";
@@ -362,14 +447,19 @@ void write_empty_device_report(std::ostream& output,
 void write_capture_report(std::ostream& output, const report_context& report) {
     const auto analysis = analyze_capture(report);
     write_report_header(output, report);
+    if (report.gyro != nullptr) {
+        output << R"("gyroscope":)";
+        report.gyro->write_json(output);
+        output << ",\n";
+    }
     if (report.device == nullptr) {
-        write_empty_device_report(output, report.bootstrap);
+        write_empty_device_report(output, analysis.qualification, report.bootstrap);
         return;
     }
     const auto& device = *report.device;
     write_device_details(output, device);
-    write_callback_capture(output, report.callbacks, analysis.callbacks);
-    write_activity_summary(output, analysis);
+    write_callback_capture(output, report.callbacks, analysis);
+    write_activity_summary(output, analysis, report.callbacks.touch_diagnostics);
     write_raw_touch_diagnostics(output, device, analysis);
     write_native_history(output, report.native_forward, report.native_tail, analysis);
     output << "]},\n\"qualification\":\"";

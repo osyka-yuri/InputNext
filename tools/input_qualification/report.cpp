@@ -343,6 +343,10 @@ bool dualsense_usb_touch_payload_equal(const dualsense_usb_touch_record& left,
 bool reading_payload_equal(const reading_sample& left, const reading_sample& right) noexcept {
     if (left.timestamp != right.timestamp || left.input_kind != right.input_kind ||
         left.gamepad_available != right.gamepad_available ||
+        left.gamepad_getter_attempted != right.gamepad_getter_attempted ||
+        left.controller_buttons_attempted != right.controller_buttons_attempted ||
+        left.sensor_getter_attempted != right.sensor_getter_attempted ||
+        left.sensor_state_available != right.sensor_state_available ||
         left.reading_button_count != right.reading_button_count ||
         left.returned_button_count != right.returned_button_count ||
         left.button_bits != right.button_bits || left.surface_count != right.surface_count ||
@@ -365,6 +369,12 @@ bool reading_payload_equal(const reading_sample& left, const reading_sample& rig
             !same_float(left.left_thumbstick_y, right.left_thumbstick_y) ||
             !same_float(left.right_thumbstick_x, right.right_thumbstick_x) ||
             !same_float(left.right_thumbstick_y, right.right_thumbstick_y))) {
+        return false;
+    }
+    if (left.sensor_state_available &&
+        (!same_float(left.angular_velocity_x, right.angular_velocity_x) ||
+            !same_float(left.angular_velocity_y, right.angular_velocity_y) ||
+            !same_float(left.angular_velocity_z, right.angular_velocity_z))) {
         return false;
     }
     for (std::uint32_t surface = 0U; surface < left.surface_count; ++surface) {

@@ -19,6 +19,16 @@ namespace gameinput = GameInput::v4;
 inline constexpr auto observation_kinds = static_cast<gameinput::GameInputKind>(
     gameinput::GameInputKindGamepad | gameinput::GameInputKindControllerButton |
     gameinput::GameInputKindTouch);
+
+struct reading_options final {
+    gameinput::GameInputKind kinds{observation_kinds};
+    bool touch_details{true};
+
+    [[nodiscard]] constexpr bool sensors() const noexcept {
+        return (kinds & gameinput::GameInputKindSensors) != 0U;
+    }
+};
+
 inline constexpr std::uint32_t max_button_count = 64U;
 inline constexpr auto max_touch_surfaces = static_cast<std::uint32_t>(reading_surface_capacity);
 inline constexpr auto max_contacts_per_surface =
@@ -61,6 +71,7 @@ struct device_report final {
 // Each stream can resolve click sides independently. The reverse tail has no resolver.
 [[nodiscard]] reading_sample inspect_reading(gameinput::IGameInputReading& reading,
     const device_report& device,
-    input::touch_resolver* resolver) noexcept;
+    input::touch_resolver* resolver,
+    reading_options options) noexcept;
 
 } // namespace inputnext::input_qualification::diagnostic

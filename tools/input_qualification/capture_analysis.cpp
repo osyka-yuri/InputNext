@@ -3,13 +3,16 @@
 #include <GameInput.h>
 
 #include "capture_report.hpp"
+#include "gameinput/native/reading_callback_kinds.hpp"
 #include "gameinput_observation.hpp"
 #include "report.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -17,6 +20,112 @@
 
 namespace inputnext::input_qualification::diagnostic {
 namespace {
+
+class timestamp_gap_tracker final {
+public:
+    void observe(const std::uint64_t timestamp) noexcept {
+        if (has_previous_ && timestamp >= previous_) {
+            ++analysis_.intervals;
+            analysis_.maximum_us = std::max(analysis_.maximum_us, timestamp - previous_);
+        }
+        previous_ = timestamp;
+        has_previous_ = true;
+    }
+
+    [[nodiscard]] timestamp_gap_analysis analysis() const noexcept { return analysis_; }
+
+private:
+    timestamp_gap_analysis analysis_{};
+    std::uint64_t previous_{};
+    bool has_previous_{};
+};
+
+class trigger_transition_tracker final {
+public:
+    void observe(const float value) noexcept {
+        if (!std::isfinite(value)) {
+            return;
+        }
+        const bool held = value >= 0.5F;
+        analysis_.held_samples += static_cast<std::uint64_t>(held);
+        analysis_.released_samples += static_cast<std::uint64_t>(!held);
+        if (previously_held_.has_value()) {
+            analysis_.press_edges += static_cast<std::uint64_t>(held && !*previously_held_);
+            analysis_.release_edges += static_cast<std::uint64_t>(!held && *previously_held_);
+        }
+        previously_held_ = held;
+    }
+
+    [[nodiscard]] trigger_transition_analysis analysis() const noexcept { return analysis_; }
+
+private:
+    trigger_transition_analysis analysis_{};
+    std::optional<bool> previously_held_;
+};
+
+[[nodiscard]] gyro_callback_analysis inspect_gyro_callbacks(
+    const std::span<const reading_view> records) {
+    constexpr auto gamepad_kind = static_cast<std::uint32_t>(gameinput::GameInputKindGamepad);
+    constexpr auto sensor_kind = static_cast<std::uint32_t>(gameinput::GameInputKindSensors);
+    gyro_callback_analysis result{};
+    timestamp_gap_tracker callback_gaps{};
+    timestamp_gap_tracker gamepad_getter_gaps{};
+    timestamp_gap_tracker sensor_getter_gaps{};
+    timestamp_gap_tracker finite_sensor_payload_gaps{};
+    timestamp_gap_tracker cooccurring_getter_gaps{};
+    trigger_transition_tracker left_trigger{};
+
+    for (const auto& record : records) {
+        const auto& sample = record.data.get();
+        const bool has_gamepad_kind = (sample.input_kind & gamepad_kind) != 0U;
+        const bool has_sensor_kind = (sample.input_kind & sensor_kind) != 0U;
+        const bool sensor_only =
+            inputnext::gameinput_detail::is_sensor_only_gyro_reading(sample.input_kind);
+        const bool has_pad_state = sample.gamepad_getter_attempted && sample.gamepad_available;
+        const bool has_sensor_state =
+            sample.sensor_getter_attempted && sample.sensor_state_available;
+        const bool finite_payload = has_sensor_state && std::isfinite(sample.angular_velocity_x) &&
+                                    std::isfinite(sample.angular_velocity_y) &&
+                                    std::isfinite(sample.angular_velocity_z);
+        result.gamepad_kind_samples += static_cast<std::uint64_t>(has_gamepad_kind);
+        result.sensor_kind_samples += static_cast<std::uint64_t>(has_sensor_kind);
+        result.sensor_only_samples += static_cast<std::uint64_t>(sensor_only);
+        result.kind_cooccurrence_samples +=
+            static_cast<std::uint64_t>(has_gamepad_kind && has_sensor_kind);
+        result.gamepad_getter_attempts +=
+            static_cast<std::uint64_t>(sample.gamepad_getter_attempted);
+        result.gamepad_getter_successes += static_cast<std::uint64_t>(has_pad_state);
+        result.gamepad_kind_getter_successes +=
+            static_cast<std::uint64_t>(has_gamepad_kind && has_pad_state);
+        result.sensor_getter_attempts += static_cast<std::uint64_t>(sample.sensor_getter_attempted);
+        result.sensor_getter_successes += static_cast<std::uint64_t>(has_sensor_state);
+        callback_gaps.observe(sample.timestamp);
+        if (has_pad_state) {
+            gamepad_getter_gaps.observe(sample.timestamp);
+            left_trigger.observe(sample.left_trigger);
+        }
+        if (has_sensor_state) {
+            sensor_getter_gaps.observe(sample.timestamp);
+        }
+        if (finite_payload) {
+            ++result.finite_sensor_payloads;
+            finite_sensor_payload_gaps.observe(sample.timestamp);
+        }
+        if (has_pad_state && has_sensor_state) {
+            ++result.gamepad_sensor_getter_successes;
+            cooccurring_getter_gaps.observe(sample.timestamp);
+            result.gamepad_finite_sensor_payloads += static_cast<std::uint64_t>(finite_payload);
+        }
+    }
+
+    result.left_trigger = left_trigger.analysis();
+    result.callback_gaps = callback_gaps.analysis();
+    result.gamepad_getter_gaps = gamepad_getter_gaps.analysis();
+    result.sensor_getter_gaps = sensor_getter_gaps.analysis();
+    result.finite_sensor_payload_gaps = finite_sensor_payload_gaps.analysis();
+    result.cooccurring_getter_gaps = cooccurring_getter_gaps.analysis();
+    return result;
+}
 
 [[nodiscard]] std::vector<reading_view> index_callback_readings(
     const std::span<const reading_view> records) {
@@ -160,6 +269,19 @@ void inspect_input_activity(const device_report& device,
     for (std::uint32_t index = 0U; index < device.labels_returned; ++index) {
         labels[index] = static_cast<std::int32_t>(device.labels[index]);
     }
+    const std::span<const std::int32_t> label_view{labels.data(), device.labels_returned};
+    const auto unlabeled_mask =
+        inputnext::input_qualification::unlabeled_button_mask(device.button_count, label_view);
+    const auto callback_index = index_callback_readings(report.callbacks.records);
+    analysis.forward_overlap =
+        compare_callback_native(report.native_forward, callback_index, unlabeled_mask);
+    analysis.tail_overlap =
+        compare_callback_native(report.native_tail, callback_index, unlabeled_mask);
+
+    if (!report.callbacks.touch_diagnostics) {
+        return;
+    }
+
     std::vector<std::uint64_t> callback_button_states;
     callback_button_states.reserve(report.callbacks.records.size());
     for (const auto& callback : report.callbacks.records) {
@@ -172,18 +294,10 @@ void inspect_input_activity(const device_report& device,
         native_button_states.push_back(native.data.get().button_bits);
         count_raw_touch(native.data.get().raw_touch, analysis.native_raw_touch);
     }
-    const std::span<const std::int32_t> label_view{labels.data(), device.labels_returned};
-    const auto unlabeled_mask =
-        inputnext::input_qualification::unlabeled_button_mask(device.button_count, label_view);
-    const auto callback_index = index_callback_readings(report.callbacks.records);
     analysis.callback_unlabeled_activity =
         saw_unlabeled_button_transition(device.button_count, label_view, callback_button_states);
     analysis.native_unlabeled_activity =
         saw_unlabeled_button_transition(device.button_count, label_view, native_button_states);
-    analysis.forward_overlap =
-        compare_callback_native(report.native_forward, callback_index, unlabeled_mask);
-    analysis.tail_overlap =
-        compare_callback_native(report.native_tail, callback_index, unlabeled_mask);
 }
 
 [[nodiscard]] bool reading_fields_incomplete(const reading_sample& sample,
@@ -262,12 +376,24 @@ void inspect_input_activity(const device_report& device,
 capture_analysis analyze_capture(const report_context& report) {
     capture_analysis result{};
     if (report.device == nullptr) {
-        result.qualification = "inconclusive_no_matching_device_seen";
+        result.qualification = report.status.initialized
+                                   ? "inconclusive_no_matching_device_seen"
+                                   : "inconclusive_gameinput_initialization_failed";
         return result;
     }
 
     result.callbacks = inspect_callback_capture(report.callbacks.records);
+    if (report.callbacks.gyroscope_mode) {
+        result.gyro_callbacks = inspect_gyro_callbacks(report.callbacks.records);
+    }
     inspect_input_activity(*report.device, report, result);
+    if (!report.callbacks.touch_diagnostics) {
+        result.qualification = report.callbacks.records.empty()
+                                   ? "inconclusive_gyro_callback_stream_empty"
+                                   : "gyro_runtime_callback_observations_captured_manual_review_"
+                                     "required_no_auto_qualification";
+        return result;
+    }
     result.qualification =
         classify_capture_qualification(make_qualification_evidence(*report.device, report, result));
     return result;
