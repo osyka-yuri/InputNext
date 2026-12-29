@@ -15,6 +15,22 @@
 
 namespace inputnext {
 
+bool gameinput_runtime::gyro_aim_active() const {
+    const auto& runtime = *implementation_;
+    std::scoped_lock lock{runtime.table_gate};
+    if (runtime.state != implementation::phase::running || !runtime.pointer_owner ||
+        runtime.system_input_sink == nullptr) {
+        return false;
+    }
+    const auto selected = *runtime.pointer_owner;
+    const auto& owner = runtime.owners[selected.slot_index];
+    const auto grant = runtime.system_input_sink->grant();
+    return grant != 0U && grant == runtime.pointer_owner_generation &&
+           owner.generation == selected.generation &&
+           owner.state == implementation::owner_phase::active && !owner.retire_requested &&
+           owner.source != nullptr && owner.source->gyro_aim_active(grant);
+}
+
 void gameinput_runtime::implementation::service_system_input_sources(maintenance_time now) {
     if (system_input_sink == nullptr || !input_program.needs_system_input()) {
         return;

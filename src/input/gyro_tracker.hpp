@@ -26,6 +26,9 @@ public:
 
     void reset(std::uint64_t cut_us) noexcept;
     [[nodiscard]] bool engaged() const noexcept;
+
+    [[nodiscard]] bool ready() const noexcept { return phase_ == phase::ready; }
+
     [[nodiscard]] bool sensor_overdue(std::uint64_t timestamp_us) const noexcept;
     [[nodiscard]] pointer_intent invalidate(std::uint64_t cut_us = 0U) noexcept;
     [[nodiscard]] pointer_intent observe(const gyro_observation& observation) noexcept;

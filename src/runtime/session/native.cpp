@@ -86,6 +86,10 @@ core::service& native_session::core() noexcept {
     return *implementation_->core_service;
 }
 
+bool native_session::gyro_aim_active() const {
+    return implementation_->runtime->gyro_aim_active();
+}
+
 effects::service& native_session::effects() noexcept {
     return *implementation_->effects_service;
 }

@@ -65,15 +65,18 @@ void write_reader_handle(const inputnext::core::reader_handle& value,
 [[nodiscard]] input_next_status INPUT_NEXT_CORE_CALL get_runtime_info(
     input_next_runtime_info_v1* const out_info) noexcept {
     if (out_info == nullptr || out_info->struct_size != sizeof(*out_info) ||
-        out_info->flags != 0U) {
+        (out_info->flags != 0U && out_info->flags != INPUT_NEXT_CORE_RUNTIME_QUERY_GYRO)) {
         return INPUT_NEXT_STATUS_INVALID_ARGUMENT;
     }
+    const bool query_gyro = out_info->flags == INPUT_NEXT_CORE_RUNTIME_QUERY_GYRO;
     const auto descriptor_size = out_info->struct_size;
     *out_info = {};
     out_info->struct_size = descriptor_size;
 
-    return guarded([out_info] {
-        auto* const session = session_for(session_access::initialize_retained);
+    return guarded([out_info, query_gyro] {
+        const auto access =
+            query_gyro ? session_access::ready : session_access::initialize_retained;
+        auto* const session = session_for(access);
         if (session == nullptr) {
             return INPUT_NEXT_STATUS_UNAVAILABLE;
         }
@@ -87,6 +90,9 @@ void write_reader_handle(const inputnext::core::reader_handle& value,
         out_info->max_devices = static_cast<std::uint32_t>(inputnext::core::device_capacity);
         out_info->max_readers = static_cast<std::uint32_t>(inputnext::core::reader_capacity);
         out_info->max_effect_contexts = static_cast<std::uint32_t>(effects::context_capacity);
+        if (query_gyro && session->gyro_aim_active()) {
+            out_info->flags = INPUT_NEXT_CORE_RUNTIME_GYRO_ACTIVE;
+        }
         return INPUT_NEXT_STATUS_OK;
     });
 }

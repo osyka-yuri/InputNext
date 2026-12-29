@@ -160,6 +160,12 @@ bool publication_source::has_pointer_tracker() const noexcept {
     return pointer_tracker_.has_value() || gyro_tracker_.has_value();
 }
 
+bool publication_source::gyro_aim_active(const std::uint64_t generation) const noexcept {
+    std::scoped_lock lock{mutex_};
+    return !closed_ && !callbacks_suspended_ && generation != 0U &&
+           pointer_generation_ == generation && gyro_tracker_ && gyro_tracker_->ready();
+}
+
 bool publication_source::needs_pointer_clock(const std::uint64_t generation) const noexcept {
     std::scoped_lock lock{mutex_};
     return pointer_generation_ != generation || (gyro_tracker_ && gyro_tracker_->engaged()) ||

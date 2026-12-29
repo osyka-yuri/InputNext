@@ -8,6 +8,7 @@
 #include "input/gyro_velocity.hpp"
 #include "input/pointer_tracker.hpp"
 #include "input/program.hpp"
+#include "input/sources.hpp"
 #include "input/system_bindings.hpp"
 #include "input/system_input_events.hpp"
 #include "input/touch_resolver.hpp"
@@ -441,12 +442,15 @@ TEST_CASE("gameinput.runtime.pointer_reselects_lowest_owner_on_direct_generation
 
 TEST_CASE("gameinput.runtime.gyro_acquires_only_a_qualified_connection_in_the_current_grant",
     "[gameinput][runtime][pointer][integration][gyro]") {
-    input::program_builder builder{input::program::identity()};
-    builder.set_gyro(input::gyro_settings{.enabled = true});
-    const auto program = builder.build();
-    REQUIRE(program.has_value());
+    const auto builder = std::make_unique<input::program_builder>();
+    builder->set_gyro(input::gyro_settings{.enabled = true});
+    const auto program = builder->build();
+    if (!program) {
+        FAIL("Expected the gyro settings to compile");
+        return;
+    }
     recording_system_input_sink sink{7U};
-    runtime_fixture fixture{program.value_or(input::program::identity()), &sink};
+    runtime_fixture fixture{*program, &sink};
     REQUIRE(fixture.start().has_value());
     const auto other = handle(fixture.device_memory[0U]);
     const auto supported = handle(fixture.device_memory[1U]);
@@ -472,17 +476,22 @@ TEST_CASE("gameinput.runtime.gyro_acquires_only_a_qualified_connection_in_the_cu
                     .observation_qpc = timestamp * 10U,
                     .gyro = input::gyro_velocity{.y = 2.0F}});
         };
-    for (const auto device : {other, supported}) {
-        publish_gyro(device, 2'000U, 0.0F);
-        publish_gyro(device, 3'000U, 1.0F);
-        publish_gyro(device, 13'000U, 1.0F);
-    }
+    publish_gyro(other, 2'000U, 0.0F);
+    publish_gyro(other, 3'000U, 1.0F);
+    CHECK(!fixture.runtime->gyro_aim_active());
+    publish_gyro(supported, 2'000U, 0.0F);
+    publish_gyro(supported, 2'500U, 0.49F);
+    CHECK(!fixture.runtime->gyro_aim_active());
+    publish_gyro(supported, 3'000U, 0.5F);
+    CHECK(fixture.runtime->gyro_aim_active());
+    publish_gyro(supported, 13'000U, 1.0F);
     REQUIRE(sink.frame_count == 3U);
     CHECK(sink.frames[1U].kind == system_input::frame_kind::pointer_ready);
     CHECK(sink.frames[2U].kind == system_input::frame_kind::move);
     CHECK(sink.frames[2U].connection == selected_connection);
 
     sink.generation = 0U;
+    CHECK(!fixture.runtime->gyro_aim_active());
     fixture.maintain();
     publish_gyro(supported, 23'000U, 1.0F);
     CHECK(sink.frame_count == 3U);
@@ -494,15 +503,18 @@ TEST_CASE("gameinput.runtime.gyro_acquires_only_a_qualified_connection_in_the_cu
     CHECK(sink.frames[3U].kind == system_input::frame_kind::baseline);
     publish_gyro(supported, 25'000U, 1.0F);
     publish_gyro(supported, 35'000U, 1.0F);
+    CHECK(!fixture.runtime->gyro_aim_active());
     CHECK(sink.frame_count == 4U);
     publish_gyro(supported, 36'000U, 0.0F);
     publish_gyro(supported, 37'000U, 1.0F);
     REQUIRE(sink.frame_count == 5U);
     CHECK(sink.frames[4U].kind == system_input::frame_kind::pointer_ready);
     CHECK(sink.frames[4U].generation == 8U);
+    CHECK(fixture.runtime->gyro_aim_active());
 
     fixture.native->emit(supported, native_device_event::disconnected);
     fixture.maintain();
+    CHECK(!fixture.runtime->gyro_aim_active());
     REQUIRE(sink.frame_count == 7U);
     CHECK(sink.frames[5U].kind == system_input::frame_kind::pointer_lost);
     CHECK(sink.frames[6U].kind == system_input::frame_kind::retire);
@@ -525,6 +537,9 @@ TEST_CASE("gameinput.runtime.gyro_acquires_only_a_qualified_connection_in_the_cu
     REQUIRE(sink.frame_count == 9U);
     CHECK(sink.frames[8U].kind == system_input::frame_kind::pointer_ready);
     CHECK(sink.frames[8U].connection == replacement_connection);
+    CHECK(fixture.runtime->gyro_aim_active());
+    publish_gyro(supported, 44'000U, 0.0F);
+    CHECK(!fixture.runtime->gyro_aim_active());
 }
 
 TEST_CASE("gameinput.runtime.maintenance_expires_gyro_without_any_more_callbacks",
@@ -555,17 +570,20 @@ TEST_CASE("gameinput.runtime.maintenance_expires_gyro_without_any_more_callbacks
     };
     send(2'000U, 0.0F, false);
     send(3'000U, 1.0F, sensor_started);
+    CHECK(fixture.runtime->gyro_aim_active() == sensor_started);
     const auto initial_frames = sensor_started ? 2U : 1U;
     REQUIRE(sink.frame_count == initial_frames);
 
     const auto boundary = sensor_started ? 53'000U : 153'000U;
     fixture.native->set_history_source_timestamp(boundary);
     fixture.maintain();
+    CHECK(fixture.runtime->gyro_aim_active() == sensor_started);
     REQUIRE(sink.frame_count == initial_frames);
     fixture.native->set_history_source_timestamp(boundary + 1U);
     fixture.maintain();
     fixture.maintain();
     const auto after_loss = sensor_started ? 3U : 1U;
+    CHECK(!fixture.runtime->gyro_aim_active());
     REQUIRE(sink.frame_count == after_loss);
     if (sensor_started) {
         CHECK(sink.frames[2U].kind == system_input::frame_kind::pointer_lost);
@@ -573,6 +591,7 @@ TEST_CASE("gameinput.runtime.maintenance_expires_gyro_without_any_more_callbacks
     }
     send(200'000U, 1.0F, true);
     send(210'000U, 1.0F, true);
+    CHECK(!fixture.runtime->gyro_aim_active());
     CHECK(sink.frame_count == after_loss);
     send(220'000U, 0.0F, false);
     send(230'000U, 1.0F, true);
@@ -580,6 +599,12 @@ TEST_CASE("gameinput.runtime.maintenance_expires_gyro_without_any_more_callbacks
     REQUIRE(sink.frame_count == after_loss + 2U);
     CHECK(sink.frames[after_loss].kind == system_input::frame_kind::pointer_ready);
     CHECK(sink.frames[after_loss + 1U].kind == system_input::frame_kind::move);
+    REQUIRE(fixture.runtime->gyro_aim_active());
+
+    // Focus may return with a new grant before maintenance sees the revocation.
+    sink.generation = 8U;
+    CHECK(!fixture.runtime->gyro_aim_active());
+    CHECK(sink.frame_count == after_loss + 2U);
 }
 
 TEST_CASE("gameinput.runtime.mixed_pointer_prefers_gyro_at_fresh_selection_and_keeps_its_owner",
@@ -588,7 +613,9 @@ TEST_CASE("gameinput.runtime.mixed_pointer_prefers_gyro_at_fresh_selection_and_k
     CAPTURE(touch_first);
     input::program_builder builder{input::program::identity()};
     builder.set_touchpad_cursor_enabled(true);
-    builder.set_gyro(input::gyro_settings{.enabled = true});
+    builder.set_gyro(input::gyro_settings{.enabled = true,
+        .activation = input::source::right_trigger,
+        .threshold = 0.75});
     const auto program = builder.build();
     REQUIRE(program.has_value());
     recording_system_input_sink sink{7U};
@@ -626,7 +653,7 @@ TEST_CASE("gameinput.runtime.mixed_pointer_prefers_gyro_at_fresh_selection_and_k
     };
     const auto publish_gyro = [&](std::uint64_t timestamp, float trigger) {
         fixture.native->publish(gyro,
-            reading_parts{.pad = gamepad_state{.left_trigger = trigger},
+            reading_parts{.pad = gamepad_state{.right_trigger = trigger},
                 .source_timestamp_us = timestamp,
                 .observation_qpc = timestamp * 10U,
                 .gyro = input::gyro_velocity{.y = 2.0F}});
@@ -652,6 +679,7 @@ TEST_CASE("gameinput.runtime.mixed_pointer_prefers_gyro_at_fresh_selection_and_k
         publish_gyro(1'002U, 0.0F);
         publish_gyro(1'003U, 1.0F);
         CHECK(sink.frame_count == before_gyro);
+        CHECK(!fixture.runtime->gyro_aim_active());
     }
 
     sink.generation = 8U;
@@ -661,7 +689,10 @@ TEST_CASE("gameinput.runtime.mixed_pointer_prefers_gyro_at_fresh_selection_and_k
     publish_touch_neutral(2'001U);
     CHECK(sink.frame_count == baselines);
     publish_gyro(2'001U, 0.0F);
-    publish_gyro(2'002U, 1.0F);
+    publish_gyro(2'002U, 0.74F);
+    CHECK(!fixture.runtime->gyro_aim_active());
+    publish_gyro(2'003U, 0.75F);
+    CHECK(fixture.runtime->gyro_aim_active());
     publish_gyro(12'002U, 1.0F);
     REQUIRE(sink.frame_count == baselines + 2U);
     CHECK(sink.frames[baselines].kind == system_input::frame_kind::pointer_ready);

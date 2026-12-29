@@ -73,6 +73,7 @@ public:
     [[nodiscard]] xinput::service& presentation() noexcept;
 
     [[nodiscard]] core::service& core() noexcept;
+    [[nodiscard]] bool gyro_aim_active() const;
 
     [[nodiscard]] effects::service& effects() noexcept;
 

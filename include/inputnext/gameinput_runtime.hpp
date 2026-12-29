@@ -104,6 +104,8 @@ public:
     void maintain(maintenance_time now);
     [[nodiscard]] std::optional<maintenance_time> next_deadline() const;
     [[nodiscard]] connection_inventory connections() const;
+    // Observes the current pointer owner without selecting a device or polling hardware.
+    [[nodiscard]] bool gyro_aim_active() const;
     [[nodiscard]] metadata_result<metadata_snapshot> query_metadata(connection_target target);
     [[nodiscard]] history_result<history_reader_handle> open_history(connection_target target,
         history_time now);

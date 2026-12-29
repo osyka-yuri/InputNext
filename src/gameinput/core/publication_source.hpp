@@ -90,6 +90,7 @@ public:
     [[nodiscard]] bool has_pointer_tracker() const noexcept;
     [[nodiscard]] bool needs_pointer_clock(std::uint64_t generation) const noexcept;
     [[nodiscard]] bool service_pointer_clock(pointer_clock_sample sample) noexcept;
+    [[nodiscard]] bool gyro_aim_active(std::uint64_t generation) const noexcept;
     [[nodiscard]] std::uint64_t system_input_generation() const noexcept;
     [[nodiscard]] bool begin_system_input_generation(system_input_generation_seed seed) noexcept;
     [[nodiscard]] bool system_input_baseline_established() const noexcept;

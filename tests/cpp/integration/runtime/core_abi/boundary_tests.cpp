@@ -166,6 +166,38 @@ TEST_CASE("runtime.core.abi_rejects_malformed_inputs_before_bootstrap_or_output_
     CHECK_FALSE(fixture.native_initialized());
 }
 
+TEST_CASE("runtime.core.gyro_query_observes_only_a_ready_session_without_startup",
+    "[integration][runtime][core][abi][gyro]") {
+    runtime_api_test_fixture fixture;
+    const auto* const api = input_next_runtime_query_core_api(INPUT_NEXT_CORE_ABI_VERSION);
+    REQUIRE(api != nullptr);
+    input_next_runtime_info_v1 info{};
+    info.struct_size = sizeof(info);
+    info.flags = INPUT_NEXT_CORE_RUNTIME_QUERY_GYRO | INPUT_NEXT_CORE_RUNTIME_GYRO_ACTIVE;
+    CHECK(api->get_runtime_info(&info) == INPUT_NEXT_STATUS_INVALID_ARGUMENT);
+    info.flags = INPUT_NEXT_CORE_RUNTIME_QUERY_GYRO | 0x80000000U;
+    CHECK(api->get_runtime_info(&info) == INPUT_NEXT_STATUS_INVALID_ARGUMENT);
+    info.flags = INPUT_NEXT_CORE_RUNTIME_QUERY_GYRO;
+    CHECK(api->get_runtime_info(&info) == INPUT_NEXT_STATUS_UNAVAILABLE);
+    CHECK(info.struct_size == sizeof(info));
+    CHECK(info.flags == 0U);
+    CHECK(fixture.prepare_attempts() == 0U);
+    REQUIRE(api->get_runtime_info(&info) == INPUT_NEXT_STATUS_OK);
+    CHECK(info.flags == 0U);
+    const auto baseline = info;
+    info.flags = INPUT_NEXT_CORE_RUNTIME_QUERY_GYRO;
+    REQUIRE(api->get_runtime_info(&info) == INPUT_NEXT_STATUS_OK);
+    CHECK(info.flags == 0U);
+    CHECK(info.abi_version == INPUT_NEXT_CORE_ABI_VERSION);
+    CHECK(info.runtime_id[0] == baseline.runtime_id[0]);
+    CHECK(info.runtime_id[1] == baseline.runtime_id[1]);
+    CHECK(info.qpc_frequency == baseline.qpc_frequency);
+    CHECK(info.max_devices == baseline.max_devices);
+    CHECK(info.max_readers == baseline.max_readers);
+    CHECK(info.max_effect_contexts == baseline.max_effect_contexts);
+    CHECK(fixture.prepare_attempts() == 1U);
+}
+
 TEST_CASE("runtime.core.enumeration_accepts_capacity_above_the_device_limit",
     "[integration][runtime][core][abi]") {
     runtime_api_test_fixture fixture;
