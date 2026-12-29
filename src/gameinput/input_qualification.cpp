@@ -1,5 +1,6 @@
 #include "input_qualification.hpp"
 #include "gameinput/input_profile.hpp"
+#include "metadata/dualsense.hpp"
 
 #include <inputnext/device_metadata.hpp>
 
@@ -58,8 +59,9 @@ constexpr std::uint32_t maximum_controller_buttons = 64U;
 
 bool matches_dualsense_usb(const input_qualification_facts& facts) noexcept {
     const auto& transport = facts.transport;
-    return facts.vendor_id.has_value() && facts.vendor_id.value == 0x054CU &&
-           facts.product_id.has_value() && facts.product_id.value == 0x0CE6U &&
+    return facts.vendor_id.has_value() && facts.product_id.has_value() &&
+           metadata_detail::dualsense_model(
+               {.vendor = facts.vendor_id.value, .product = facts.product_id.value}) &&
            transport.has_value() && transport.value.value == physical_transport::usb &&
            (transport.value.provenance == transport_provenance::native_bus_type ||
                transport.value.provenance == transport_provenance::native_enumerator);

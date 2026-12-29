@@ -384,10 +384,14 @@ TEST_CASE("metadata.policy.capabilities_copy_model_facts_without_creating_operat
     CHECK_FALSE(dualsense_capabilities.value.paddles);
 
     const auto edge = dualsense_facts(0x0DF2U);
+    const auto edge_model = classify_device_model(edge);
+    REQUIRE(edge_model.has_value());
+    CHECK(edge_model.value == metadata_device_model::dualsense_edge);
     const auto edge_capabilities = derive_hardware_capabilities(edge);
     REQUIRE(edge_capabilities.has_value());
     CHECK(edge_capabilities.value.paddles);
     CHECK(edge_capabilities.value.adaptive_left_trigger);
+    CHECK(edge_capabilities.value.gyroscope);
 
     native_device_facts generic{};
     generic.vendor_id = {.availability = metadata_availability::available,

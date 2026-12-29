@@ -1,7 +1,11 @@
 #include "gameinput/input_profile.hpp"
 #include "gameinput/input_qualification.hpp"
+#include "gameinput/reading_capture.hpp"
+#include "input/gyro_settings.hpp"
+#include "input/program.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <inputnext/device_metadata.hpp>
 
@@ -9,6 +13,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 
 using namespace inputnext;
@@ -83,6 +88,7 @@ void require_gamepad_fallback(const input_qualification_facts& facts,
 TEST_CASE("gameinput.qualification_gyro_requires_native_usb_and_is_independent_of_touch",
     "[unit][gameinput][qualification][gyro]") {
     auto facts = candidate_facts();
+    facts.product_id.value = GENERATE(std::uint16_t{0x0CE6U}, std::uint16_t{0x0DF2U});
     CHECK_FALSE(qualify_native_input(facts).gyro_capable);
     facts.gyrometer_supported = true;
     REQUIRE(qualify_native_input(facts).gyro_capable);
@@ -115,6 +121,7 @@ TEST_CASE("gameinput.qualification_gyro_requires_native_usb_and_is_independent_o
 TEST_CASE("gameinput.qualification_accepts_dualsense_usb_touchpad",
     "[unit][gameinput][qualification]") {
     auto facts = candidate_facts();
+    facts.product_id.value = GENERATE(std::uint16_t{0x0CE6U}, std::uint16_t{0x0DF2U});
     std::array<std::uint32_t, 15U> labels{};
     std::ranges::copy(facts.button_labels, labels.begin());
     facts.button_labels = labels;
@@ -137,9 +144,46 @@ TEST_CASE("gameinput.qualification_accepts_dualsense_usb_touchpad",
     require_composite_touchpad(facts);
 }
 
+TEST_CASE("gameinput.edge_usb_exposes_default_click_routes_and_gyro_together",
+    "[unit][gameinput][qualification][gyro]") {
+    auto facts = candidate_facts();
+    facts.product_id.value = 0x0DF2U;
+    facts.gyrometer_supported = true;
+    std::array<std::uint32_t, 15U> labels{};
+    std::ranges::copy(facts.button_labels, labels.begin());
+    labels[13U] = gameinput_touchpad_button_label;
+    facts.button_labels = labels;
+
+    const auto profile = qualify_native_input(facts);
+    REQUIRE(profile.touch_enabled());
+    CHECK(profile.click_button == 13U);
+    CHECK(profile.pointer_capable());
+    CHECK(profile.gyro_capable);
+
+    const auto defaults = input::program::defaults();
+    CHECK(select_reading_capture(defaults, profile).touch_click);
+    CHECK_FALSE(select_reading_capture(defaults, profile).gyro);
+    const auto builder = std::make_unique<input::program_builder>(defaults);
+    builder->set_gyro(input::gyro_settings{.enabled = true});
+    const auto mappings = builder->build();
+    if (!mappings) {
+        FAIL("Expected the default touch bindings and gyro settings to compile");
+        return;
+    }
+    const auto capture = select_reading_capture(*mappings, profile);
+    CHECK(capture.touch_click);
+    CHECK(capture.gyro);
+
+    facts.gyrometer_supported = false;
+    const auto click_only = select_reading_capture(*mappings, qualify_native_input(facts));
+    CHECK(click_only.touch_click);
+    CHECK_FALSE(click_only.gyro);
+}
+
 TEST_CASE("gameinput.qualification_rejects_unverified_dualsense_usb_touchpad",
     "[unit][gameinput][qualification]") {
     auto facts = candidate_facts();
+    facts.product_id.value = GENERATE(std::uint16_t{0x0CE6U}, std::uint16_t{0x0DF2U});
     std::array<std::uint32_t, 15U> labels{};
     std::ranges::copy(facts.button_labels, labels.begin());
     facts.button_labels = labels;
@@ -179,7 +223,7 @@ TEST_CASE("gameinput.qualification_rejects_unverified_dualsense_usb_touchpad",
         labels[13U] = 1U;
     }
     SECTION("a different controller reports the same descriptor") {
-        facts.product_id.value = 0x0DF2U;
+        facts.product_id.value = 0x09CCU;
     }
     SECTION("the descriptor appears on Bluetooth") {
         facts.transport.value.value = physical_transport::bluetooth;
@@ -189,34 +233,35 @@ TEST_CASE("gameinput.qualification_rejects_unverified_dualsense_usb_touchpad",
 }
 
 TEST_CASE("gameinput.qualification_rejects_missing_identity_and_transport_evidence",
-    "[unit][gameinput][qualification]") {
+    "[unit][gameinput][qualification][gyro]") {
     auto facts = candidate_facts();
-    facts.vendor_id.availability = metadata_availability::unavailable;
+    facts.product_id.value = GENERATE(std::uint16_t{0x0CE6U}, std::uint16_t{0x0DF2U});
+    facts.gyrometer_supported = true;
+    SECTION("wrong vendor with an identical product ID") {
+        facts.vendor_id.value ^= 1U;
+    }
+    SECTION("missing vendor with a stale value") {
+        facts.vendor_id.availability = metadata_availability::unavailable;
+    }
+    SECTION("ambiguous transport with a stale USB value") {
+        facts.transport.availability = metadata_availability::ambiguous;
+    }
+    SECTION("missing product ID with a stale value") {
+        facts.product_id.availability = metadata_availability::unavailable;
+    }
+    SECTION("USB inferred from path only") {
+        facts.transport.value.provenance = transport_provenance::pnp_path_heuristic;
+    }
+    SECTION("missing transport") {
+        facts.transport.availability = metadata_availability::unavailable;
+    }
+    SECTION("non-USB transport") {
+        facts.transport.value.value = GENERATE(physical_transport::bluetooth,
+            physical_transport::other_wireless,
+            physical_transport::other);
+    }
     require_gamepad_fallback(facts, input_fallback_reason::unsupported_capability);
-
-    facts = candidate_facts();
-    facts.product_id.availability = metadata_availability::unavailable;
-    require_gamepad_fallback(facts, input_fallback_reason::unsupported_capability);
-
-    facts = candidate_facts();
-    facts.transport.value.provenance = transport_provenance::pnp_path_heuristic;
-    require_gamepad_fallback(facts, input_fallback_reason::unsupported_capability);
-
-    facts = candidate_facts();
-    facts.transport.availability = metadata_availability::unavailable;
-    require_gamepad_fallback(facts, input_fallback_reason::unsupported_capability);
-
-    facts = candidate_facts();
-    facts.transport.value.value = physical_transport::bluetooth;
-    require_gamepad_fallback(facts, input_fallback_reason::unsupported_capability);
-
-    facts = candidate_facts();
-    facts.transport.value.value = physical_transport::other_wireless;
-    require_gamepad_fallback(facts, input_fallback_reason::unsupported_capability);
-
-    facts = candidate_facts();
-    facts.transport.value.value = physical_transport::other;
-    require_gamepad_fallback(facts, input_fallback_reason::unsupported_capability);
+    CHECK_FALSE(qualify_native_input(facts).gyro_capable);
 }
 
 TEST_CASE("gameinput.qualification_rejects_identifier_and_capability_changes",

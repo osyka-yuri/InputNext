@@ -1,5 +1,7 @@
 #include "policy.hpp"
 
+#include "dualsense.hpp"
+
 #include <inputnext/device_metadata.hpp>
 
 #include <algorithm>
@@ -10,10 +12,6 @@
 
 namespace inputnext::metadata_detail {
 namespace {
-
-constexpr std::uint16_t sony_vendor_id = 0x054CU;
-constexpr std::uint16_t dualsense_product_id = 0x0CE6U;
-constexpr std::uint16_t dualsense_edge_product_id = 0x0DF2U;
 
 [[nodiscard]] constexpr unsigned char ascii_lower(const unsigned char value) noexcept {
     if (value >= static_cast<unsigned char>('A') && value <= static_cast<unsigned char>('Z')) {
@@ -364,17 +362,10 @@ metadata_field<transport_metadata> resolve_pnp_transport(
 
 metadata_field<metadata_device_model> classify_device_model(
     const native_device_facts& facts) noexcept {
-    if (facts.vendor_id.has_value() && facts.product_id.has_value() &&
-        facts.vendor_id.value == sony_vendor_id) {
-        if (facts.product_id.value == dualsense_product_id) {
-            return {.availability = metadata_availability::available,
-                .value = metadata_device_model::dualsense,
-                .native_code = 0U};
-        }
-        if (facts.product_id.value == dualsense_edge_product_id) {
-            return {.availability = metadata_availability::available,
-                .value = metadata_device_model::dualsense_edge,
-                .native_code = 0U};
+    if (facts.vendor_id.has_value() && facts.product_id.has_value()) {
+        if (const auto model = dualsense_model(
+                {.vendor = facts.vendor_id.value, .product = facts.product_id.value})) {
+            return {.availability = metadata_availability::available, .value = *model};
         }
     }
     if (facts.gameinput_capabilities.has_value() && facts.gameinput_capabilities.value.gamepad) {
