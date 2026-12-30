@@ -3,6 +3,7 @@
 #include "capture_report.hpp"
 #include "capture_window.hpp"
 #include "gameinput_observation.hpp"
+#include "metadata/dualsense.hpp"
 #include "native_capture.hpp"
 
 #include <GameInput.h>
@@ -17,9 +18,6 @@
 
 namespace inputnext::input_qualification::diagnostic {
 namespace {
-constexpr std::uint16_t dualsense_vendor = 0x054CU;
-constexpr std::uint16_t dualsense_product = 0x0CE6U;
-
 class exclusive_lock final {
 public:
     explicit exclusive_lock(SRWLOCK& lock) noexcept : lock_(lock) {
@@ -82,8 +80,9 @@ void CALLBACK callback_capture::on_device(gameinput::GameInputCallbackToken toke
     gameinput::GameInputDeviceEvent event,
     gameinput::IGameInputDevice* device) noexcept {
     static_cast<void>(token);
-    if (context == nullptr || device == nullptr || device->GetVendorId() != dualsense_vendor ||
-        device->GetProductId() != dualsense_product) {
+    if (context == nullptr || device == nullptr ||
+        !metadata_detail::dualsense_model(
+            {.vendor = device->GetVendorId(), .product = device->GetProductId()})) {
         return;
     }
     auto& state = *static_cast<callback_capture*>(context);

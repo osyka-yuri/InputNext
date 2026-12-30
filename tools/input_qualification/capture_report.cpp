@@ -395,8 +395,9 @@ void write_native_history(std::ostream& output,
 }
 
 void write_report_header(std::ostream& output, const report_context& report) {
-    output << R"({
-"schema":"inputnext.gameinput-qualification.v1",
+    output << '{';
+    write_report_identity_fields(output);
+    output << R"(,
 "status":"observational_only",
 "runtime_sdk_version":")"
            << report.sdk_version << R"(",
@@ -414,7 +415,6 @@ void write_report_header(std::ostream& output, const report_context& report) {
            << capture_window::startup_timeout.count() << R"(,"startup_wait_us":)"
            << report.startup_wait.count() << R"(,"callback_span_us":)"
            << report.callback_span.count() << R"(},
-"target_filter":{"vid":"054c","pid":"0ce6"},
 "instructions_shown":)"
            << (report.status.initialized ? "true" : "false") << R"(,
 "registration_errors":)"

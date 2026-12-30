@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <sstream>
 
 using namespace inputnext::input_qualification::diagnostic;
 using inputnext::input_qualification::reading_sample;
@@ -67,6 +68,18 @@ namespace {
 }
 
 } // namespace
+
+TEST_CASE("input_qualification.report_identity_serializes_v2_filter_for_both_controllers",
+    "[unit][gameinput][report]") {
+    std::ostringstream output;
+    output << '{';
+    write_report_identity_fields(output);
+    output << '}';
+
+    CHECK(
+        output.str() ==
+        R"({"schema":"inputnext.gameinput-qualification.v2","target_filter":{"vid":"054c","pids":["0ce6","0df2"]}})");
+}
 
 TEST_CASE("input_qualification.empty_report_distinguishes_no_device_from_initialization_failure",
     "[unit][gameinput][report]") {

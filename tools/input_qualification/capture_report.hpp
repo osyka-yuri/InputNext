@@ -6,11 +6,18 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
-#include <iosfwd>
+#include <ostream>
 #include <span>
 #include <string_view>
 
 namespace inputnext::input_qualification::diagnostic {
+
+inline constexpr std::string_view capture_report_schema = "inputnext.gameinput-qualification.v2";
+
+inline void write_report_identity_fields(std::ostream& output) {
+    output << R"("schema":")" << capture_report_schema
+           << R"(","target_filter":{"vid":"054c","pids":["0ce6","0df2"]})";
+}
 
 // Leave headroom for a full 60-second capture at the measured USB rate of 250 Hz.
 inline constexpr std::uint32_t max_callback_records = 16'384U;
