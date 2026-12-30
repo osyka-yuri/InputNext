@@ -66,9 +66,9 @@ gameinput_runtime::implementation::implementation(device_registry& device_regist
     input::program mappings,
     system_input::input_sink* system_input_port)
     : registry(device_registry),
+      system_input_sink(system_input_port),
       options(std::move(runtime_options)),
       input_program(std::move(mappings)),
-      system_input_sink(system_input_port),
       native(std::move(native_port)),
       metadata(std::move(metadata_port)),
       history_provider_port(*this),

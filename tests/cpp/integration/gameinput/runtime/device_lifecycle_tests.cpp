@@ -156,15 +156,22 @@ TEST_CASE("gameinput.runtime.partial_watch_registration_token_is_drained",
     const auto pending = fixture.runtime->stop(fixture.now);
     CHECK_FALSE(pending.drained);
     CHECK(pending.pending_callback_owners == 1U);
+    CHECK(fixture.native->unregister_attempts == 0U);
 
     const auto still_pending = fixture.runtime->stop(fixture.now + std::chrono::seconds{1});
     CHECK_FALSE(still_pending.drained);
     CHECK(still_pending.pending_callback_owners == 1U);
+    CHECK(fixture.native->unregister_attempts == 1U);
 
-    const auto drained = fixture.runtime->stop(fixture.now + std::chrono::seconds{2});
-    CHECK(drained.drained);
+    const auto retry_at = fixture.now + std::chrono::seconds{2};
+    const auto drained = fixture.runtime->stop(retry_at);
+    REQUIRE(drained.drained);
+    CHECK(drained.pending_callback_owners == 0U);
     CHECK(fixture.native->active_registrations(fake_gameinput::registration_kind::device_watch) ==
           0U);
+
+    CHECK(fixture.runtime->stop(retry_at).drained);
+    CHECK(fixture.native->unregister_attempts == 2U);
 }
 
 TEST_CASE("gameinput.runtime.same_handle_reconnect_creates_a_new_incarnation",
@@ -282,11 +289,19 @@ TEST_CASE("gameinput.runtime.failed_rescan_registration_retries_without_losing_w
     CHECK(fixture.native->active_registrations(fake_gameinput::registration_kind::rescan) == 0U);
     CHECK(fixture.native->rescan_registration_attempts == 1U);
 
-    fixture.runtime->maintain(first_maintenance + std::chrono::seconds{1});
+    const auto retry_at = first_maintenance + std::chrono::seconds{1};
+    fixture.runtime->maintain(retry_at);
     CHECK(fixture.native->active_registrations(fake_gameinput::registration_kind::device_watch) ==
           1U);
     CHECK(fixture.native->active_registrations(fake_gameinput::registration_kind::rescan) == 1U);
     CHECK(fixture.native->rescan_registration_attempts == 2U);
+
+    const auto stopped = fixture.runtime->stop(retry_at);
+    CHECK(stopped.drained);
+    CHECK(stopped.pending_callback_owners == 0U);
+    CHECK(fixture.native->active_registrations(fake_gameinput::registration_kind::device_watch) ==
+          0U);
+    CHECK(fixture.native->active_registrations(fake_gameinput::registration_kind::rescan) == 0U);
 }
 
 TEST_CASE("gameinput.runtime.next_deadline_ignores_admission_retry_at_live_capacity",

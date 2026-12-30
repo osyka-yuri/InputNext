@@ -303,9 +303,9 @@ struct gameinput_runtime::implementation final {
         std::size_t resident_history_banks) const noexcept;
 
     device_registry& registry;
+    system_input::input_sink* system_input_sink{};
     gameinput_options options;
     const input::program input_program;
-    system_input::input_sink* system_input_sink{};
     std::unique_ptr<gameinput_detail::native_gameinput> native;
     std::unique_ptr<metadata_provider> metadata;
     history_provider history_provider_port;
@@ -315,7 +315,6 @@ struct gameinput_runtime::implementation final {
     std::mutex service_gate;
     std::condition_variable query_drained;
     std::condition_variable output_cleanup_wake;
-    phase state{phase::created};
     std::array<owner_slot, runtime_detail::native_owner_capacity> owners{};
     std::optional<owner_identity> pointer_owner;
     std::uint64_t pointer_owner_generation{};
@@ -325,19 +324,20 @@ struct gameinput_runtime::implementation final {
     gameinput_detail::native_device_callback_context rescan_context{};
     gameinput_detail::native_callback_token watch_token{};
     gameinput_detail::native_callback_token rescan_token{};
-    bool watch_registration_inflight{};
-    bool rescan_registration_inflight{};
     std::optional<maintenance_time> watch_drain_retry_at;
     std::optional<maintenance_time> rescan_drain_retry_at;
     std::optional<maintenance_time> rescan_registration_retry_at;
     std::uint64_t next_owner_generation{1U};
-    bool owner_generation_exhausted{};
     std::uint64_t rescan_requested{};
     std::uint64_t rescan_acknowledged{};
-    bool rescan_exhausted{};
     std::uint64_t catalogue_generation{};
     std::size_t active_queries{};
     std::size_t active_history_calls{};
+    phase state{phase::created};
+    bool watch_registration_inflight{};
+    bool rescan_registration_inflight{};
+    bool owner_generation_exhausted{};
+    bool rescan_exhausted{};
     bool output_enabled{};
     bool output_admission_open{};
     bool native_cleanup_requested{};
