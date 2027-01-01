@@ -2,17 +2,17 @@
   "schemaVersion": 1,
   "tools": {
     "cmake": {
-      "version": "4.5.1",
+      "version": "4.5.2",
       "platforms": {
         "windows-x64": {
-          "url": "https://github.com/Kitware/CMake/releases/download/v4.5.1/cmake-4.5.1-windows-x86_64.zip",
-          "sha256": "bfe6eadb245dc8213e0d3feea316b520cb2aae92f5667ffd76059ba6b05c430c",
+          "url": "https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-windows-x86_64.zip",
+          "sha256": "146cb18047db605762c0ac1297fc52236d6d03ac0b866a40bbd680534d96d01d",
           "archive": "zip",
-          "executable": "cmake-4.5.1-windows-x86_64/bin/cmake.exe",
+          "executable": "cmake-4.5.2-windows-x86_64/bin/cmake.exe",
           "probeArguments": [
             "--version"
           ],
-          "versionRegex": "(?m)^cmake version (?<version>4\\.5\\.1)$"
+          "versionRegex": "(?m)^cmake version (?<version>4\\.5\\.2)$"
         }
       }
     },
@@ -200,13 +200,13 @@
       "archive": "zip"
     },
     "tomlplusplus": {
-      "sha256": "4821c769370a6489b6a37814f16f3769eee0f2e733a5c129d5d99e2515a95c2b",
+      "sha256": "0ba539d97d351fb66484f8331ba5225706d4ec7060dfa544738efa2846675919",
       "expectedPaths": [
         "include/toml++/toml.hpp"
       ],
-      "url": "https://codeload.github.com/marzer/tomlplusplus/tar.gz/refs/tags/v3.5.1",
-      "extractRoot": "tomlplusplus-3.5.1",
-      "version": "3.5.1",
+      "url": "https://codeload.github.com/marzer/tomlplusplus/tar.gz/refs/tags/v3.5.3",
+      "extractRoot": "tomlplusplus-3.5.3",
+      "version": "3.5.3",
       "archive": "tar.gz"
     },
     "codeqlBundle": {

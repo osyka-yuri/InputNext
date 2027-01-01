@@ -11,8 +11,8 @@ description = "Build verification and release tooling for InputNext"
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 dunce = "1.0.5"
-flate2 = "1.1.11"
-lzma-rust2 = "0.26.1"
+flate2 = { version = "1.2.0", default-features = false, features = ["zlib-rs", "runtime_detection"] }
+lzma-rust2 = "0.27.0"
 process-wrap = { version = "11.1.0", default-features = false, features = ["std", "job-object", "process-group"] }
 regex = "1.13.2"
 semver = "1.0.28"
@@ -26,13 +26,13 @@ toml = { version = "1.2.3", default-features = false, features = ["parse", "serd
 tempfile = "3.27.0"
 time = { version = "0.3.55", features = ["formatting", "parsing"] }
 walkdir = "3.1.1"
-zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2.191"
+libc = "0.2.192"
 
 [dev-dependencies]
-jsonschema = { version = "0.66.1", default-features = false }
+jsonschema = { version = "0.68.0", default-features = false }
 
 [lints]
 workspace = true
