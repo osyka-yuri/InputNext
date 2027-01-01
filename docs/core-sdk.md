@@ -12,6 +12,17 @@ Runtime information, enumeration, target resolution and reader opening can initi
 
 Runtime information reports limits of 16 live devices, 28 public readers and 32 public [Effects contexts](effects-sdk.md). Four additional history readers are reserved for XInput. A retained degraded session still exposes its identity and QPC frequency; live operations are unavailable.
 
+## Gyro aiming
+
+Set `input_next_runtime_info_v1.flags` to `INPUT_NEXT_CORE_RUNTIME_QUERY_GYRO` before each
+`get_runtime_info` call to observe an already running session. This query never starts GameInput.
+On success, `INPUT_NEXT_CORE_RUNTIME_GYRO_ACTIVE` in the returned flags means the selected
+controller has activated gyro aiming and supplied a valid sensor reading under the current
+foreground grant. Mouse deltas from multiple sources may be combined by the game.
+
+Treat `UNAVAILABLE` (no ready session) and `INVALID_ARGUMENT` (older runtime) as inactive.
+Zero input flags retain the original startup behavior and always return zero flags.
+
 ## Targets and discovery
 
 A target contains the runtime, device and connection identities. Reconnection or replacement invalidates the old target. Resolve an XInput position, an exact target or a unique hardware fingerprint; resolution never transfers a stale target to a replacement.

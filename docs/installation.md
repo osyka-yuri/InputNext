@@ -52,7 +52,7 @@ Use Wine 11 or later for raw HID input from a USB DualSense through GameInput. W
 
 Place `inputnext.toml` beside the game EXE to customize controls or trigger effects. The included [example profile](../examples/inputnext.toml) enables two trigger effects. Without a file, InputNext uses the default assignments, including touchpad clicks on supported controllers. See [per-game profiles](profiles.md) for the format and controller support.
 
-For keyboard or mouse bindings, cursor control, or touchpad gestures, copy `inputnext-delivery.exe` beside `inputnext_runtime.dll`. Use both files from the same archive when installing or updating. [Keyboard, mouse and touchpad setup](profiles.md#keyboard-and-mouse-input)
+For keyboard or mouse bindings, touchpad gestures, cursor control, or gyroscope aiming, copy `inputnext-delivery.exe` beside `inputnext_runtime.dll`. Use both files from the same archive when installing or updating. [Keyboard and mouse setup](profiles.md#keyboard-and-mouse-input)
 
 ## Uninstall
 

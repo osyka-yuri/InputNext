@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.7.0] - Gyroscope Aiming
+
+### Added
+
+- Aim with the gyroscope on a DualSense or DualSense Edge over USB. Choose which button or trigger to hold and adjust sensitivity, inversion and the dead zone in `[input.gyro]`.
+- Use touchpad clicks, cursor control and gestures on DualSense Edge over USB.
+- Game integrations can use Core ABI 1 to check whether gyro aiming is active without starting a session.
+- Check gyroscope readings and callback timing on both DualSense models with the optional `--gyro` diagnostic.
+
+Gyro aiming is off by default. It requires `inputnext-delivery.exe` and a game that accepts mouse and gamepad input together. Touchpad clicks still work while aiming. Lift your fingers after aiming to resume cursor control and gestures.
+
 ## [1.6.0] - Advanced Remapping
 
 ### Added

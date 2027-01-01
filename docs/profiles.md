@@ -148,7 +148,7 @@ Touchpad names are available in `from` in every layout. These assignments also a
 
 These mappings respond to a mechanical click. The side comes from the finger position at the start of the click and stays fixed until release. The midpoint counts as right. A click already held at connection, or a click without a usable position, uses `touchpad_unknown_side`. Set all three sources to `"disabled"` to turn off the click mappings.
 
-InputNext verifies the standard DualSense USB descriptor on each connection and reads coordinates from the native touch surface. Both verified button layouts use index 13 for the click. The button may carry the GameInput touchpad label or be unlabeled. Other connections use ordinary remapping. If a supported connection loses reliable click data, InputNext releases the touchpad's contribution and waits for a valid physical release before accepting another click. [Qualification details](input-qualification.md#supervised-usb-qualification)
+InputNext checks the USB descriptor on each DualSense or DualSense Edge connection and reads coordinates from the native touch surface. Both verified button layouts use index 13 for the click. The button may carry the GameInput touchpad label or be unlabeled. Other connections use ordinary remapping. If a supported connection loses reliable click data, InputNext releases the touchpad's contribution and waits for a valid physical release before accepting another click. [Qualification details](input-qualification.md#supervised-usb-qualification)
 
 An emulated gamepad can report a touchpad click as an ordinary button without touch data. InputNext applies ordinary button remapping in that case. If Steam Input replaces the physical controller, set the game's Controller override to **Disable Steam Input** and restart the game.
 
@@ -439,6 +439,32 @@ tap_drag = true
 enabled = true
 ```
 
+### Gyroscope aiming
+
+Use this profile section to move the mouse by rotating a DualSense or DualSense Edge over USB while holding a physical control. The installed `inputnext-delivery.exe` forwards relative mouse movement while the game has focus. The game must accept both mouse and gamepad input.
+
+```toml
+[input.gyro]
+enabled = true
+activation = "left_trigger"
+threshold = 0.5
+sensitivity_x = 300
+sensitivity_y = 300
+deadzone = 0.02
+invert_x = false
+invert_y = false
+```
+
+Gyro aiming is off by default. `activation` accepts an ordinary physical button or trigger in the profile's layout, with `left_trigger` as the default. Only triggers accept `threshold` in `(0, 1]`. For a button, omit `threshold` even if you would use the default value. The activation control keeps its ordinary gamepad or remapped action.
+
+Aiming uses the controller's local axes. `sensitivity_x` controls horizontal movement from rotation around the local Y axis (yaw). `sensitivity_y` controls vertical movement from rotation around the local X axis (pitch). Rotation around the local Z axis (roll) does not move the pointer. Both sensitivities accept values in `(0, 2000]`, in relative mouse counts per radian. `deadzone` accepts values in `[0, 1]` radians per second and reduces movement from small movements or sensor drift. The inversion flags reverse each axis independently.
+
+When selecting a controller for mouse movement and gestures, InputNext prefers a connected controller that supports gyro aiming. It keeps the selected controller while it remains connected and the game stays focused. If a gyro-capable controller is connected after another controller was selected, refocus the game to select it.
+
+Gyro aiming takes over mouse movement and gestures from the touchpad on the selected controller. Touchpad button remapping remains available. When aiming ends, lift your fingers before using touchpad movement or gestures again.
+
+InputNext allows up to 150 ms for the first gyro sample after activation. After that, sample intervals of 20 ms or longer are excluded from motion integration to prevent sudden pointer jumps. Gaps exceeding 50 ms stop gyro aiming. Release and press the activation control again after losing the stream, regaining focus or reconnecting the controller.
+
 ## DirectInput configuration
 
 ```toml
@@ -526,6 +552,6 @@ cmake --build --preset windows-x64 --parallel 16 --target inputnext_profile_vali
 ./build/windows-x64/tools/profile_validator/inputnext_profile_validator.exe ./examples/inputnext.toml
 ```
 
-The validator returns `0` for a valid profile, `1` for a file or configuration error, and `2` for invalid command-line usage. `input_remap=identity` means ordinary buttons and triggers keep their default assignments. `touchpad_routes=enabled` indicates that the compiled profile uses a mechanical touchpad click as a standalone source or as a member of a combination. Device support is checked at connection time.
+The validator returns `0` for a valid profile, `1` for a file or configuration error, and `2` for invalid command-line usage. `input_remap=identity` means ordinary buttons and triggers keep their default assignments. `touchpad_routes=enabled` indicates that the compiled profile uses a mechanical touchpad click as a standalone source or as a member of a combination. `gyro_aim=enabled` reports that the profile enables gyro aiming. Device support is checked at connection time.
 
 Shutdown closes profile contexts before output backends; [output cleanup](gameinput-output.md#ownership) describes the native completion and neutralization limits.
